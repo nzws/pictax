@@ -172,6 +172,16 @@
       }
     },
     {
+      // Playwright specs: the vitest plugin's naming and globals rules do not apply, and UI steps
+      // must run one after another, so awaiting inside a loop is the point.
+      "files": ["e2e/**/*.ts"],
+      "rules": {
+        "vitest/consistent-test-filename": "off",
+        "vitest/prefer-importing-vitest-globals": "off",
+        "no-await-in-loop": "off"
+      }
+    },
+    {
       // A describe block is one function holding a whole suite.
       "files": ["**/*.test.ts", "**/*.test.tsx", "e2e/**/*.ts"],
       "rules": {
