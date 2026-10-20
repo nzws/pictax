@@ -85,9 +85,13 @@ export function renderedSvg(
   const height = Math.max(1, Math.round(width / ratio));
   const { exposure, contrast, saturation } = recipe.adjustments;
   const filter = `brightness(${2 ** exposure}) contrast(${1 + contrast / 100}) saturate(${1 + saturation / 100})`;
+  // Cover the output with the whole shot at its own proportions, centred, like a centred crop.
+  const cover = Math.max(width / shot.width, height / shot.height);
+  const shotWidth = shot.width * cover;
+  const shotHeight = shot.height * cover;
   return [
     `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">`,
-    `<image href="${svgDataUrl(shotSvg(shot, width * 2))}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid slice" style="filter:${filter}"/>`,
+    `<image href="${svgDataUrl(shotSvg(shot, Math.max(shotWidth, shotHeight)))}" x="${(width - shotWidth) / 2}" y="${(height - shotHeight) / 2}" width="${shotWidth}" height="${shotHeight}" preserveAspectRatio="none" style="filter:${filter}"/>`,
     '</svg>',
   ].join('');
 }
