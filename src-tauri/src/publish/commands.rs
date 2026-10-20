@@ -5,7 +5,9 @@ use crate::error::{AppError, AppResult};
 use crate::ids::{DraftId, JobId};
 use crate::publish::instagram::{self, Endpoints, InstagramStatus};
 use crate::publish::jobs;
-use crate::publish::secrets::{Keychain, SecretKind, SecretStore, Slot, load_token, save_token};
+use crate::publish::secrets::{
+    Keychain, SecretKind, SecretStore, Slot, delete_token, load_token, save_token,
+};
 use crate::publish::{JobEvent, JobSummary, ReviewResolution};
 use crate::state::AppState;
 
@@ -111,7 +113,7 @@ pub async fn instagram_status() -> AppResult<InstagramStatus> {
 
 #[tauri::command]
 pub async fn instagram_logout() -> AppResult<InstagramStatus> {
-    Keychain.delete(Slot::InstagramToken)?;
+    delete_token(&Keychain)?;
     Ok(InstagramStatus::of(None, OffsetDateTime::now_utc()))
 }
 

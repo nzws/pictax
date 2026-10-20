@@ -1,6 +1,8 @@
 //! Secrets live in the macOS keychain under one service. They never reach SQLite, the
 //! settings JSON, logs or IPC responses.
 
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 use ts_rs::TS;
@@ -125,8 +127,42 @@ pub fn load_token(store: &dyn SecretStore) -> AppResult<Option<InstagramToken>> 
         .transpose()
 }
 
-pub fn save_token(store: &dyn SecretStore, token: &InstagramToken) -> AppResult<()> {
+/// Sign-in, logout and the background refresh all write the one keychain slot that holds
+/// the sign-in. Every write goes through this lock, and the refresh compares before it
+/// writes, so a slow refresh cannot undo a logout or replace a newer account.
+static TOKEN_WRITES: Mutex<()> = Mutex::new(());
+
+fn token_writes() -> MutexGuard<'static, ()> {
+    TOKEN_WRITES.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn write_token(store: &dyn SecretStore, token: &InstagramToken) -> AppResult<()> {
     store.set(Slot::InstagramToken, &serde_json::to_string(token)?)
+}
+
+pub fn save_token(store: &dyn SecretStore, token: &InstagramToken) -> AppResult<()> {
+    let _writing = token_writes();
+    write_token(store, token)
+}
+
+pub fn delete_token(store: &dyn SecretStore) -> AppResult<()> {
+    let _writing = token_writes();
+    store.delete(Slot::InstagramToken)
+}
+
+/// Stores `fresh` only while `loaded` is still the stored sign-in. Returns `false`, storing
+/// nothing, when the user logged out or connected again since `loaded` was read.
+pub fn replace_token(
+    store: &dyn SecretStore,
+    loaded: &InstagramToken,
+    fresh: &InstagramToken,
+) -> AppResult<bool> {
+    let _writing = token_writes();
+    if load_token(store)?.as_ref() != Some(loaded) {
+        return Ok(false);
+    }
+    write_token(store, fresh)?;
+    Ok(true)
 }
 
 #[cfg(test)]
@@ -188,7 +224,7 @@ mod tests {
         };
         save_token(&store, &token).unwrap();
         assert_eq!(load_token(&store).unwrap(), Some(token));
-        store.delete(Slot::InstagramToken).unwrap();
+        delete_token(&store).unwrap();
         assert_eq!(load_token(&store).unwrap(), None);
     }
 }
