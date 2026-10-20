@@ -164,6 +164,35 @@ export class FakePublishing {
     return this.#changed(job);
   }
 
+  /** Inserts a job in any state, for the worst-case scenario. */
+  seedJob(draft: DraftId, patch: Partial<JobSummary>): void {
+    const stamp = now();
+    const view = this.#view(this.#draft(draft));
+    const itemCount = view.photoIds.length;
+    const job: JobSummary = {
+      id: jobId(this.#nextJob),
+      draftId: draft,
+      title: view.title,
+      caption: view.caption,
+      publisher: this.#publisher(),
+      state: 'queued',
+      itemCount,
+      coverPhotoId: view.photoIds[0] ?? null,
+      renderedPaths: [],
+      stepsDone: 0,
+      stepsTotal: stepsBeforeApproval(itemCount) + 1,
+      attemptCount: 1,
+      lastError: null,
+      mediaId: null,
+      permalink: null,
+      createdAt: stamp,
+      updatedAt: stamp,
+      ...patch,
+    };
+    this.#nextJob += 1;
+    this.#jobs.set(job.id, job);
+  }
+
   listJobs(): JobSummary[] {
     return [...this.#jobs.values()].toSorted((left, right) => right.id - left.id);
   }

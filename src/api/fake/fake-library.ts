@@ -229,6 +229,8 @@ interface GenerateOptions {
   firstGroupId: number;
   /** Selects a subset of scenes and offsets file numbering for a second root. */
   scenes?: readonly number[];
+  /** Multiplies every burst, for a library in the thousands. */
+  countScale?: number;
   seed: number;
 }
 
@@ -252,7 +254,7 @@ export function generateLibrary(options: GenerateOptions): GeneratedLibrary {
     let seconds = hour * 3600 + minute * 60;
     const gear = CAMERAS[Math.floor(random() * CAMERAS.length)] ?? CAMERAS[0];
     const portraitBurst = random() < 0.3;
-    for (let i = 0; i < spec.count; i += 1) {
+    for (let i = 0; i < spec.count * (options.countScale ?? 1); i += 1) {
       const id = photoId(nextPhoto);
       nextPhoto += 1;
       seconds += 2 + Math.floor(random() * 40);

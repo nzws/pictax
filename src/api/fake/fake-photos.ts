@@ -15,6 +15,7 @@ import { SEED_ROOT_PATH, generateLibrary } from './fake-library';
 import type { GeneratedLibrary } from './fake-library';
 import { byShotTime, dayOf, fail, now } from './fake-store';
 import type { FakeStore, PhotoRecord, RootRecord } from './fake-store';
+import { WORST_ROOT_PATH, WORST_SCALE, worstLibrary } from './fake-worst';
 
 const THUMB_EDGE = 480;
 const PREVIEW_EDGE = 1600;
@@ -92,14 +93,17 @@ export class FakePhotos {
     }
     const id = rootId(this.#nextRoot);
     this.#nextRoot += 1;
-    const library = generateLibrary({
+    const worst = path === WORST_ROOT_PATH;
+    const generated = generateLibrary({
       rootId: id,
       rootPath: path,
       firstPhotoId: this.#nextPhoto,
       firstGroupId: this.#store.reserveGroupIds(0),
       seed: 7 + id * 31,
-      ...(path === SEED_ROOT_PATH ? {} : { scenes: [4, 6, 9, 10] }),
+      ...(path === SEED_ROOT_PATH || worst ? {} : { scenes: [4, 6, 9, 10] }),
+      ...(worst ? { countScale: WORST_SCALE } : {}),
     });
+    const library = worst ? worstLibrary(generated) : generated;
     this.#nextPhoto += library.photos.length;
     this.#store.reserveGroupIds(library.groups.length);
     for (const photo of library.photos) {

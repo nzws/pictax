@@ -1,3 +1,5 @@
+import type { DraftId } from '../../bindings/DraftId';
+import type { JobSummary } from '../../bindings/JobSummary';
 import type { Settings } from '../../bindings/Settings';
 import type { Backend, CommandArgs, CommandName, CommandResult } from '../backend';
 import { toBackendError } from '../backend-error';
@@ -6,6 +8,7 @@ import { PICKED_ROOT_PATH, SEED_ROOT_PATH } from './fake-library';
 import { FakePhotos } from './fake-photos';
 import { FakePublishing } from './fake-publishing';
 import { FakeStore, fail } from './fake-store';
+import { WORST_CAPTION, WORST_ERROR, WORST_ROOT_PATH } from './fake-worst';
 
 export interface FakeBackendOptions {
   /** Delay between import batches. */
@@ -14,8 +17,66 @@ export interface FakeBackendOptions {
   importBatchSize?: number;
   /** Delay between publish job steps. */
   jobStepMs?: number;
-  /** Start with no library roots, as on first launch. */
-  empty?: boolean;
+  /**
+   * `demo` seeds a trip library; `worst` the worst realistic data (long names, missing EXIF,
+   * over-limit drafts, jobs in every state, 1,300+ photos); `empty` is a first launch.
+   */
+  scenario?: FakeScenario;
+}
+
+export type FakeScenario = 'demo' | 'worst' | 'empty';
+
+/** Drafts and jobs that put every queue state and every draft issue on screen at once. */
+function seedWorstCase(store: FakeStore, publishing: FakePublishing): void {
+  const ids = [...store.photos.keys()];
+  for (const [index, id] of ids.entries()) {
+    const photo = store.photos.get(id);
+    if (photo !== undefined && index % 4 === 0) {
+      photo.status = 'picked';
+    } else if (photo !== undefined && index % 9 === 0) {
+      photo.status = 'rejected';
+    }
+    if (photo !== undefined && index % 6 === 0) {
+      photo.rating = 5;
+    }
+  }
+  const draft = (title: string, count: number, caption = ''): DraftId => {
+    const created = publishing.createDraft(title, 'portrait', ids.slice(0, count));
+    publishing.updateDraft(created.id, { caption });
+    return created.id;
+  };
+  draft(`${'ヘルシンキ大聖堂と元老院広場、'.repeat(3)}朝の港`, 12, WORST_CAPTION);
+  draft('朝', 1);
+  draft('', 0);
+  const states: [string, Partial<JobSummary>][] = [
+    [
+      'サーリセルカの森（家族写真を含む、公開前に確認が必要なもの）',
+      { state: 'failed', lastError: WORST_ERROR, attemptCount: 3 },
+    ],
+    [
+      '🌌 オーロラ 🦌',
+      {
+        state: 'needsReview',
+        lastError: 'media_publish がタイムアウトしました。公開されたか不明です。',
+      },
+    ],
+    ['カウニスパー', { state: 'awaitingApproval', stepsDone: 31, stepsTotal: 32 }],
+    ['ロヴァニエミ駅', { state: 'staging', stepsDone: 13, stepsTotal: 32 }],
+    [
+      'Ounasjoki',
+      {
+        state: 'published',
+        stepsDone: 32,
+        stepsTotal: 32,
+        mediaId: '17895695668004550',
+        permalink: 'https://www.instagram.com/p/DAbCdEfGhIj/',
+      },
+    ],
+    ['ログキャビン', { state: 'cancelled' }],
+  ];
+  for (const [title, patch] of states) {
+    publishing.seedJob(draft(title, 10, '#finland'), patch);
+  }
 }
 
 type Handlers = {
@@ -62,8 +123,13 @@ export function createFakeBackend(options: FakeBackendOptions = {}): Backend {
   const groups = new FakeGroups(store);
   let settings = DEFAULT_SETTINGS;
   const publishing = new FakePublishing(store, options.jobStepMs ?? 550, () => settings.publisher);
-  if (options.empty !== true) {
+  const scenario = options.scenario ?? 'demo';
+  if (scenario === 'demo') {
     photos.addRoot(SEED_ROOT_PATH);
+  }
+  if (scenario === 'worst') {
+    photos.addRoot(WORST_ROOT_PATH);
+    seedWorstCase(store, publishing);
   }
   let picks = 0;
 

@@ -12,6 +12,7 @@ import { EditorView } from './features/editor/editor-view';
 import { LibraryView } from './features/library/library-view';
 import { QueuePanel } from './features/queue/queue-panel';
 import { SettingsDialog } from './features/settings/settings-dialog';
+import { DevDataToggle } from './features/shell/dev-data-toggle';
 import { TitleBar } from './features/shell/title-bar';
 import { unreachable } from './lib/unreachable';
 
@@ -51,10 +52,11 @@ export function App({ backend }: { backend?: Backend }): React.JSX.Element {
           <QueuePanel />
         </div>
         <SettingsDialog />
+        <DevDataToggle />
         <Toaster
           theme="dark"
-          position="bottom-right"
-          offset={{ bottom: 52, right: 16 }}
+          position="top-right"
+          offset={{ top: 52, right: 16 }}
           toastOptions={{
             className: '!bg-raised !border-line-strong !text-ink !text-[12.5px] !font-sans',
           }}
