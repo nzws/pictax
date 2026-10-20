@@ -1,8 +1,11 @@
 use tauri::State;
+use time::OffsetDateTime;
 
-use crate::error::AppResult;
+use crate::error::{AppError, AppResult};
 use crate::ids::{DraftId, JobId};
-use crate::publish::jobs;
+use crate::publish::instagram::{self, Endpoints, InstagramStatus};
+use crate::publish::jobs::{self, read_settings};
+use crate::publish::secrets::{Keychain, SecretKind, SecretStore, Slot, load_token, save_token};
 use crate::publish::{JobEvent, JobSummary, ReviewResolution};
 use crate::state::AppState;
 
@@ -56,4 +59,75 @@ pub async fn resolve_review(
     let job = jobs::resolve_review(&state.db, state.events.as_ref(), job_id, resolution)?;
     state.publish.wake();
     Ok(job)
+}
+
+/// The Business Login URL to open in the browser.
+#[tauri::command]
+pub async fn instagram_auth_url(state: State<'_, AppState>) -> AppResult<String> {
+    let settings = read_settings(&state.db.lock()).instagram;
+    let csrf = uuid::Uuid::new_v4().simple().to_string();
+    let url = instagram::authorize_url(&settings, &Endpoints::default(), &csrf)?;
+    state.publish.remember_oauth_state(csrf);
+    Ok(url)
+}
+
+/// Finishes sign-in from the address the browser landed on after authorizing.
+#[tauri::command]
+pub async fn instagram_complete_auth(
+    state: State<'_, AppState>,
+    redirected_url: String,
+) -> AppResult<InstagramStatus> {
+    let code = instagram::code_from_redirect(
+        &redirected_url,
+        state.publish.take_oauth_state().as_deref(),
+    )?;
+    let settings = read_settings(&state.db.lock()).instagram;
+    let client_secret = Keychain
+        .get(Slot::Entered(SecretKind::InstagramClientSecret))?
+        .ok_or_else(|| {
+            AppError::Invalid("set the Instagram app secret in Settings first".into())
+        })?;
+    let now = OffsetDateTime::now_utc();
+    let token = instagram::exchange_code(
+        &instagram::http_client()?,
+        &Endpoints::default(),
+        &settings,
+        &client_secret,
+        &code,
+        now,
+    )
+    .await?;
+    save_token(&Keychain, &token)?;
+    Ok(InstagramStatus::of(Some(&token), now))
+}
+
+#[tauri::command]
+pub async fn instagram_status() -> AppResult<InstagramStatus> {
+    Ok(InstagramStatus::of(
+        load_token(&Keychain)?.as_ref(),
+        OffsetDateTime::now_utc(),
+    ))
+}
+
+#[tauri::command]
+pub async fn instagram_logout() -> AppResult<InstagramStatus> {
+    Keychain.delete(Slot::InstagramToken)?;
+    Ok(InstagramStatus::of(None, OffsetDateTime::now_utc()))
+}
+
+/// Stores a secret in the keychain. An empty value removes it.
+#[tauri::command]
+pub async fn set_secret(kind: SecretKind, value: String) -> AppResult<()> {
+    let value = value.trim();
+    if value.is_empty() {
+        Keychain.delete(Slot::Entered(kind))
+    } else {
+        Keychain.set(Slot::Entered(kind), value)
+    }
+}
+
+/// Whether a secret is stored, without revealing it.
+#[tauri::command]
+pub async fn has_secret(kind: SecretKind) -> AppResult<bool> {
+    Ok(Keychain.get(Slot::Entered(kind))?.is_some())
 }

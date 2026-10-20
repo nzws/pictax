@@ -1,7 +1,7 @@
 use std::future::Future;
 use std::path::PathBuf;
 use std::pin::Pin;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use serde::{Deserialize, Serialize};
 use tokio::sync::Notify;
@@ -12,10 +12,12 @@ use crate::error::{AppError, AppResult};
 use crate::ids::{DraftId, JobId, PhotoId};
 
 pub mod commands;
+pub mod instagram;
 pub mod jobs;
 pub mod live;
 pub mod publisher;
 pub mod render;
+pub mod secrets;
 pub mod stage;
 #[cfg(test)]
 pub mod testing;
@@ -29,6 +31,8 @@ pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 #[derive(Debug, Clone, Default)]
 pub struct Handle {
     wake: Arc<Notify>,
+    /// CSRF `state` of the Instagram authorize URL handed out last.
+    oauth_state: Arc<Mutex<Option<String>>>,
 }
 
 impl Handle {
@@ -39,6 +43,22 @@ impl Handle {
     #[must_use]
     pub fn notifier(&self) -> Arc<Notify> {
         Arc::clone(&self.wake)
+    }
+
+    fn oauth_state(&self) -> MutexGuard<'_, Option<String>> {
+        self.oauth_state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn remember_oauth_state(&self, state: String) {
+        *self.oauth_state() = Some(state);
+    }
+
+    /// One use per authorize URL: a pasted redirect either completes or the user starts
+    /// over.
+    pub fn take_oauth_state(&self) -> Option<String> {
+        self.oauth_state().take()
     }
 }
 
