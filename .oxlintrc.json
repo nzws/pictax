@@ -182,6 +182,13 @@
       }
     },
     {
+      // Tests run in Node, so reading repository files (fixtures, contracts) is legitimate.
+      "files": ["**/*.test.ts", "**/*.test.tsx"],
+      "rules": {
+        "import/no-nodejs-modules": "off"
+      }
+    },
+    {
       // A describe block is one function holding a whole suite.
       "files": ["**/*.test.ts", "**/*.test.tsx", "e2e/**/*.ts"],
       "rules": {
