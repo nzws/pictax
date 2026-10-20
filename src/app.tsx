@@ -8,6 +8,7 @@ import { createAppStore, StoreContext, useApp } from './app/store';
 import { CompareView } from './features/compare/compare-view';
 import { ComposerView } from './features/composer/composer-view';
 import { EditorView } from './features/editor/editor-view';
+import { Guide } from './features/help/guide';
 import { GlobalShortcuts } from './features/help/help-menu';
 import { ShortcutSheet } from './features/help/shortcut-sheet';
 import { LibraryView } from './features/library/library-view';
@@ -53,6 +54,7 @@ export function App({ backend }: { backend: Backend }): React.JSX.Element {
         </div>
         <SettingsDialog />
         <ShortcutSheet />
+        <Guide />
         <GlobalShortcuts />
         <DevDataToggle />
         <Toaster

@@ -11,13 +11,21 @@ async function shot(page: Page, name: string): Promise<void> {
   await page.screenshot({ path: `${SHOTS}/${name}.png` });
 }
 
+/** Opens the app as a returning user would see it: the first-launch guide skipped. */
+async function open(page: Page, path = '/'): Promise<void> {
+  await page.goto(path);
+  const guide = page.getByRole('dialog', { name: '使い方ガイド' });
+  await guide.getByRole('button', { name: 'スキップ' }).click();
+  await expect(guide).toBeHidden();
+}
+
 function grid(page: Page): ReturnType<Page['getByLabel']> {
   return page.getByLabel('すべての写真の写真');
 }
 
 test('folder to published carousel on the mock publisher', async ({ page }) => {
   test.setTimeout(90_000);
-  await page.goto('/');
+  await open(page);
 
   await expect(grid(page).getByRole('button', { name: /^DSC01001\./u })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'ヘルシンキ大聖堂' })).toBeVisible();
@@ -91,7 +99,7 @@ test('folder to published carousel on the mock publisher', async ({ page }) => {
 });
 
 test('settings dialog', async ({ page }) => {
-  await page.goto('/');
+  await open(page);
   await page.getByRole('button', { name: '設定' }).click();
   const dialog = page.getByRole('dialog', { name: '設定' });
   await expect(dialog.getByRole('group', { name: '投稿先' })).toBeVisible();
@@ -114,7 +122,7 @@ test('connects an Instagram account from settings', async ({ page }) => {
       return null;
     };
   });
-  await page.goto('/');
+  await open(page);
   await page.getByRole('button', { name: '設定' }).click();
   const dialog = page.getByRole('dialog', { name: '設定' });
   await dialog.getByLabel('アプリ ID').fill('1234567890');
@@ -131,4 +139,57 @@ test('connects an Instagram account from settings', async ({ page }) => {
   await expect(dialog.getByText('@pictax.demo')).toBeVisible();
   await expect(dialog.getByText('設定済み')).toBeVisible();
   await shot(page, '10-settings-instagram-connected');
+});
+
+test('first-launch guide walks the workflow and finishes', async ({ page }) => {
+  await page.goto('/');
+  const guide = page.getByRole('dialog', { name: '使い方ガイド' });
+  const titles = [
+    'フォルダの追加',
+    'ライブラリ',
+    '比較と選定',
+    '編集',
+    '下書きとキャプション',
+    '投稿キューと承認',
+  ];
+  for (const [index, title] of titles.entries()) {
+    await expect(guide.getByRole('heading', { name: title })).toBeVisible();
+    await shot(page, `11-guide-${index + 1}`);
+    // On the last step → does nothing, which the 完了 click below relies on.
+    await page.keyboard.press('ArrowRight');
+  }
+  await guide.getByRole('button', { name: '完了' }).click();
+  await expect(guide).toBeHidden();
+
+  await page.keyboard.press('?');
+  const sheet = page.getByRole('dialog', { name: 'キーボードショートカット' });
+  await expect(sheet.getByRole('region', { name: 'ライブラリ' })).toBeVisible();
+  await shot(page, '12-shortcuts');
+  await page.keyboard.press('Escape');
+  await expect(sheet).toBeHidden();
+
+  await page.getByRole('button', { name: 'ヘルプ' }).click();
+  await shot(page, '13-help-menu');
+  await page.getByRole('menuitem', { name: '使い方ガイド' }).click();
+  await expect(guide.getByRole('heading', { name: 'フォルダの追加' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(guide).toBeHidden();
+});
+
+test('first-launch guide on an empty library ends by adding a folder', async ({ page }) => {
+  await page.goto('/?data=empty');
+  const guide = page.getByRole('dialog', { name: '使い方ガイド' });
+  await guide.getByRole('button', { name: '次へ' }).click();
+  for (let step = 0; step < 4; step += 1) {
+    await page.keyboard.press('Enter');
+  }
+  await expect(guide.getByRole('heading', { name: '投稿キューと承認' })).toBeVisible();
+  await shot(page, '14-guide-empty-last');
+  await guide.getByRole('button', { name: 'フォルダを追加' }).click();
+  await expect(guide).toBeHidden();
+  await expect(
+    page
+      .getByRole('navigation', { name: 'ライブラリ' })
+      .getByRole('button', { name: /Lapland extras/u }),
+  ).toBeVisible();
 });

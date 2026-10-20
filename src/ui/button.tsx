@@ -1,5 +1,5 @@
 import { clsx } from 'clsx';
-import type { ButtonHTMLAttributes, ReactNode } from 'react';
+import type { ButtonHTMLAttributes, ReactNode, Ref } from 'react';
 
 import { Icon } from './icon';
 import type { IconName } from './icon';
@@ -17,9 +17,10 @@ const SIZE = { sm: 'h-6 text-2xs', md: 'h-7 text-[12px]' } as const;
 const SQUARE = { sm: 'w-6', md: 'w-7' } as const;
 
 interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
+  ref?: Ref<HTMLButtonElement>;
   tone?: ButtonTone;
   size?: 'sm' | 'md';
-  icon?: IconName;
+  icon?: IconName | undefined;
   /** Visible text. Icon-only buttons pass `aria-label` instead. */
   children?: ReactNode;
 }
