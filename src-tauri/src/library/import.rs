@@ -12,8 +12,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use image::imageops;
-use time::OffsetDateTime;
 use time::macros::format_description;
+use time::{OffsetDateTime, UtcOffset};
 
 use crate::error::AppResult;
 use crate::events::{AppEvent, EventSink};
@@ -367,12 +367,21 @@ fn upright_size(path: &Path, meta: &ExifMeta) -> Option<(u32, u32)> {
     Some(if meta.swaps_axes() { (h, w) } else { (w, h) })
 }
 
-/// Falls back to the file's modification time, in UTC since the camera's zone is unknown.
+/// Falls back to the file's modification time in this Mac's zone at that instant, so the
+/// photo lands on the day the user saw. UTC only if the zone cannot be read.
 fn mtime_text(mtime_ms: i64) -> Option<String> {
-    OffsetDateTime::from_unix_timestamp_nanos(i128::from(mtime_ms) * 1_000_000)
-        .ok()?
+    let utc = OffsetDateTime::from_unix_timestamp_nanos(i128::from(mtime_ms) * 1_000_000).ok()?;
+    let offset = UtcOffset::local_offset_at(utc).unwrap_or_else(|err| {
+        tracing::warn!(%err, "local time zone unknown; dating by UTC");
+        UtcOffset::UTC
+    });
+    local_text(utc, offset)
+}
+
+fn local_text(utc: OffsetDateTime, offset: UtcOffset) -> Option<String> {
+    utc.to_offset(offset)
         .format(format_description!(
-            "[year]-[month]-[day]T[hour]:[minute]:[second]Z"
+            "[year]-[month]-[day]T[hour]:[minute]:[second][offset_hour sign:mandatory]:[offset_minute]"
         ))
         .ok()
 }
@@ -564,12 +573,7 @@ mod tests {
         );
         let detail = repo::get_photo(&h.state.db.lock(), &h.state.paths.thumbs, first.id).unwrap();
         assert_eq!(detail.camera.as_deref(), Some("FUJIFILM X-T5"));
-        assert!(
-            h.photo_named("screenshot.png")
-                .shot_at
-                .unwrap()
-                .ends_with('Z')
-        );
+        assert!(h.photo_named("screenshot.png").shot_at.is_some());
 
         let groups = h.groups();
         let sizes: Vec<(u32, Option<&str>)> = groups
@@ -751,6 +755,48 @@ mod tests {
         store_outcome(&h.state, &stale, &Ok(AnalyzedPhoto::default()));
 
         assert_eq!(h.photo_named("a.jpg").import_state, ImportState::Pending);
+    }
+
+    #[test]
+    fn an_undated_photo_is_dated_by_its_local_modification_time() {
+        let h = Harness::new();
+        let path = h.library.path().join("screenshot.png");
+        RgbImage::from_pixel(40, 30, image::Rgb([1, 2, 3]))
+            .save(&path)
+            .unwrap();
+        let utc = time::macros::datetime!(2026-10-03 20:30:00 UTC);
+        std::fs::File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(utc.into())
+            .unwrap();
+
+        h.import();
+
+        let local = utc.to_offset(UtcOffset::local_offset_at(utc).unwrap());
+        let expected = local
+            .format(format_description!(
+                "[year]-[month]-[day]T[hour]:[minute]:[second][offset_hour sign:mandatory]:[offset_minute]"
+            ))
+            .unwrap();
+        let shot_at = h.photo_named("screenshot.png").shot_at.unwrap();
+        assert_eq!(shot_at, expected);
+        let days = repo::list_days(&h.state.db.lock()).unwrap();
+        assert_eq!(days[0].day, local.date().to_string());
+    }
+
+    #[test]
+    fn local_mtime_text_carries_the_offset_and_local_day() {
+        let utc = time::macros::datetime!(2026-10-03 20:30:00 UTC);
+        assert_eq!(
+            local_text(utc, time::macros::offset!(+9)).as_deref(),
+            Some("2026-10-04T05:30:00+09:00")
+        );
+        assert_eq!(
+            local_text(utc, UtcOffset::UTC).as_deref(),
+            Some("2026-10-03T20:30:00+00:00")
+        );
     }
 
     fn to_resume(h: &Harness) -> Vec<RootId> {
