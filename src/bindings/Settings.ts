@@ -10,7 +10,7 @@ export type Settings = {
    */
   renderConcurrency: number;
   /**
-   * JPEG quality 1..=100 for exported images.
+   * JPEG quality 50..=100 for exported images.
    */
   jpegQuality: number;
   /**
