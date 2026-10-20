@@ -80,17 +80,12 @@ pub fn source_path(conn: &Connection, photo_id: PhotoId) -> AppResult<PathBuf> {
     .ok_or_else(|| not_found(photo_id))
 }
 
-/// Cache key covering the recipe, the output aspect and the source file's current size and
-/// mtime, so replacing a source in place never serves a stale render.
+/// Cache key covering the recipe, the output aspect and the source file's full content, so
+/// replacing a source in place never serves a stale render, even with the same size and mtime.
+/// Hashing runs at about 1.5 GB/s, small next to decoding the same file.
 fn render_key(source: &Path, recipe: &EditRecipe, aspect: Option<Aspect>) -> AppResult<String> {
-    let meta = std::fs::metadata(source)?;
-    let mtime = meta
-        .modified()?
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_nanos());
     let mut hasher = blake3::Hasher::new();
-    hasher.update(&meta.len().to_le_bytes());
-    hasher.update(&mtime.to_le_bytes());
+    hasher.update_reader(std::fs::File::open(source)?)?;
     hasher.update(serde_json::to_string(recipe)?.as_bytes());
     hasher.update(serde_json::to_string(&aspect)?.as_bytes());
     Ok(hasher.finalize().to_hex().to_string())
@@ -327,6 +322,40 @@ mod tests {
             .unwrap();
         let second = export_photo(&db, &renders, id).unwrap();
         assert_ne!(second, first);
+        let px = image::open(&second).unwrap().to_rgb8().get_pixel(10, 10).0;
+        assert!(
+            px[0] > 150,
+            "render reflects the replaced source, got {px:?}"
+        );
+    }
+
+    #[test]
+    fn a_same_size_replacement_with_the_old_mtime_still_invalidates_the_render() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("src.png");
+        image::RgbImage::from_pixel(800, 600, image::Rgb([90, 120, 200]))
+            .save(&source)
+            .unwrap();
+        let original = std::fs::metadata(&source).unwrap();
+        let renders = dir.path().join("renders");
+        std::fs::create_dir(&renders).unwrap();
+        let db = Db::open_in_memory().unwrap();
+        let id = insert_photo(&db.lock(), source.to_str().unwrap(), "ready");
+
+        let first = export_photo(&db, &renders, id).unwrap();
+        image::RgbImage::from_pixel(800, 600, image::Rgb([200, 30, 30]))
+            .save(&source)
+            .unwrap();
+        assert_eq!(std::fs::metadata(&source).unwrap().len(), original.len());
+        std::fs::File::options()
+            .write(true)
+            .open(&source)
+            .unwrap()
+            .set_modified(original.modified().unwrap())
+            .unwrap();
+
+        let second = export_photo(&db, &renders, id).unwrap();
+        assert_ne!(second, first, "a new source content gets a new cache entry");
         let px = image::open(&second).unwrap().to_rgb8().get_pixel(10, 10).0;
         assert!(
             px[0] > 150,

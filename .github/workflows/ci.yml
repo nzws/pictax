@@ -17,5 +17,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: rustup component add clippy rustfmt
       - run: pnpm check
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm test:e2e
+      - run: pnpm build
       - name: Bindings are up to date
         run: pnpm bindings && git diff --exit-code src/bindings
