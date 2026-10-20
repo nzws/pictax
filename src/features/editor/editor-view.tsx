@@ -50,9 +50,7 @@ export function EditorView({
           <h1 className="min-w-0 flex-1 truncate text-[13px] font-semibold">
             {summary?.fileName ?? ''}
           </h1>
-          <span className="text-2xs text-ink-3 hidden lg:inline">
-            \ を押している間 補正前を表示
-          </span>
+          <span className="text-2xs text-ink-3 hidden lg:inline">\ 長押しで補正前を表示</span>
           <Button
             tone="quiet"
             icon="undo"

@@ -36,10 +36,10 @@ export const TITLE_MAX_CHARS = 100;
 export function titleError(title: string): string | null {
   const trimmed = title.trim();
   if (trimmed === '') {
-    return 'タイトルを入力してください。';
+    return 'タイトルが未入力です';
   }
   return countCaption(trimmed).chars > TITLE_MAX_CHARS
-    ? `タイトルは${TITLE_MAX_CHARS}文字までです。`
+    ? `タイトルは${TITLE_MAX_CHARS}文字以内です`
     : null;
 }
 
@@ -84,22 +84,22 @@ export function draftIssues(
 export function describeIssue(issue: DraftIssue): string {
   switch (issue.kind) {
     case 'noItems': {
-      return '写真が入っていません。';
+      return '写真がありません';
     }
     case 'tooManyItems': {
-      return `写真は${issue.max}枚までです（現在${issue.actual}枚）。`;
+      return `写真が上限を超えています（${issue.actual} / ${issue.max}枚）`;
     }
     case 'captionTooLong': {
-      return `キャプションは${issue.max}文字までです（現在${issue.actual}文字）。`;
+      return `キャプションが上限を超えています（${issue.actual} / ${issue.max}文字）`;
     }
     case 'tooManyHashtags': {
-      return `ハッシュタグは${issue.max}個までです（現在${issue.actual}個）。`;
+      return `ハッシュタグが上限を超えています（${issue.actual} / ${issue.max}個）`;
     }
     case 'tooManyMentions': {
-      return `メンションは${issue.max}件までです（現在${issue.actual}件）。`;
+      return `メンションが上限を超えています（${issue.actual} / ${issue.max}件）`;
     }
     case 'photoUnavailable': {
-      return `写真 #${issue.photoId} が見つかりません。元ファイルを確認してください。`;
+      return `写真 #${issue.photoId} の元ファイルが見つかりません`;
     }
     default: {
       return unreachable(issue);

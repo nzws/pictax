@@ -49,7 +49,7 @@ export function CaptionField({
         disabled={disabled}
         onChange={(event) => onChange(event.target.value)}
         rows={9}
-        placeholder="場所や思い出を書きましょう。#ハッシュタグ や @メンション も使えます。"
+
         className="border-line bg-well text-ink placeholder:text-ink-3 focus:border-accent block w-full resize-y rounded-md border px-3 py-2.5 text-[13px] leading-relaxed outline-none disabled:opacity-60"
       />
       <div aria-live="polite" className="text-2xs mt-1.5 flex flex-wrap gap-x-4 gap-y-1">
@@ -69,7 +69,7 @@ export function IssueList({ issues }: { issues: readonly DraftIssue[] }): React.
     <div role="alert" className="border-reject/30 bg-reject/10 rounded-md border px-3 py-2.5">
       <h3 className="text-reject flex items-center gap-1.5 text-[12px] font-semibold">
         <Icon name="alert" size={14} />
-        投稿キューに追加する前に直してください
+        要修正
       </h3>
       <ul className="text-ink-2 mt-1.5 flex list-disc flex-col gap-0.5 pl-5 text-[12px]">
         {issues.map((issue) => (

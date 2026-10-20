@@ -77,7 +77,7 @@ function RatingPicker({
   const name = useId();
   return (
     <fieldset className="flex items-center gap-0.5">
-      <legend className="sr-only">評価（もう一度選ぶと解除）</legend>
+      <legend className="sr-only">評価（再選択で解除）</legend>
       {[1, 2, 3, 4, 5].map((value) => (
         <label
           key={value}
@@ -134,7 +134,7 @@ function MoveMenu({
                 void actions.move(photoIds, null);
               }}
             >
-              新しいグループへ
+              新規グループ
             </Menu.Item>
             <Menu.Separator className="bg-line mx-2 my-1 h-px" />
             {groups
@@ -196,7 +196,7 @@ export function Inspector({
     >
       {summary === null ? (
         <div className="text-ink-3 grid flex-1 place-items-center px-6 text-center text-[12px] leading-relaxed">
-          写真を選ぶと撮影情報が表示されます
+          写真未選択
         </div>
       ) : (
         <>
@@ -206,7 +206,7 @@ export function Inspector({
           <div className="flex flex-col gap-4 p-3.5">
             <div>
               <h2 className="truncate text-[13px] font-semibold" title={summary.fileName}>
-                {many ? `${targets.length}枚を選択中` : summary.fileName}
+                {many ? `${targets.length}枚選択中` : summary.fileName}
               </h2>
               <p className="text-2xs text-ink-3 mt-0.5 truncate">
                 {group === undefined ? 'グループなし' : group.name}
@@ -241,7 +241,7 @@ export function Inspector({
               {summary.groupId === null || many || group?.coverPhotoId === summary.id ? null : (
                 <Button
                   icon="split"
-                  title="この写真から後ろを新しいグループに分けます"
+                  title="この写真以降を新規グループに分割"
                   onClick={() => {
                     if (summary.groupId !== null) {
                       void actions.split(summary.groupId, summary.id);

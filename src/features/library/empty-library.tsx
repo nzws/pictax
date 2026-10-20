@@ -14,7 +14,7 @@ export async function addLibraryFolder(backend: Backend): Promise<void> {
   }
   const root = await attempt(backend.invoke('add_library_root', { path }));
   if (root !== undefined) {
-    toast.success(`「${folderName(root.path)}」を読み込んでいます`);
+    toast.success(`「${folderName(root.path)}」を読み込み中`);
   }
 }
 
@@ -24,10 +24,7 @@ export function EmptyLibrary(): React.JSX.Element {
     <div className="bg-surround grid h-full place-items-center p-8">
       <div className="max-w-sm text-center">
         <Icon name="folderPlus" size={36} className="text-ink-3 mx-auto" />
-        <h2 className="mt-3 text-[15px] font-semibold">写真のフォルダを追加</h2>
-        <p className="text-ink-2 mt-1.5 text-[12.5px] leading-relaxed">
-          サブフォルダも含めて読み込み、撮影時刻と場所で自動的にグループに分けます。元の写真は変更しません。
-        </p>
+        <h2 className="mt-3 text-[15px] font-semibold">フォルダを追加</h2>
         <Button
           tone="primary"
           icon="folderPlus"

@@ -94,7 +94,7 @@ export function CarouselPreview({
       <div className={clsx('relative w-full', ASPECT_CLASS[aspect])}>
         {ids.length === 0 ? (
           <div className="bg-surround text-2xs text-ink-3 grid size-full place-items-center">
-            写真がありません
+            写真なし
           </div>
         ) : (
           <div

@@ -166,7 +166,7 @@ export function SecretField({
             autoComplete="off"
             spellCheck={false}
             value={value}
-            placeholder={stored === true ? '変更するときだけ入力' : ''}
+            placeholder={stored === true ? '変更時のみ入力' : ''}
             onChange={(event) => onChange(event.target.value)}
             className={INPUT}
           />

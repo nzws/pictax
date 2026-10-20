@@ -140,7 +140,7 @@ export function CropOverlay({
         </div>
         <button
           type="button"
-          aria-label="切り抜き範囲。ドラッグか矢印キーで移動、角と辺のつまみで大きさを変更"
+          aria-label="切り抜き範囲（ドラッグまたは矢印キーで移動）"
           onKeyDown={nudge}
           onPointerDown={(event) => {
             begin('move', event);

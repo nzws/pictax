@@ -76,7 +76,7 @@ function JobRow({ job }: { job: JobSummary }): React.JSX.Element {
           </span>
         </div>
         <progress
-          aria-label={`${job.title}の進み具合`}
+          aria-label={`${job.title}の進捗`}
           max={job.stepsTotal}
           value={job.stepsDone}
           className="sr-only"
@@ -97,10 +97,10 @@ function JobRow({ job }: { job: JobSummary }): React.JSX.Element {
         )}
         {job.state === 'needsReview' ? (
           <div className="border-reject/30 bg-reject/8 mt-2 rounded-md border px-3 py-2">
-            <p className="text-[12px] font-semibold">公開されたか確認してください</p>
+            <p className="text-[12px] font-semibold">公開状況の確認が必要です</p>
             <p className="text-2xs text-ink-2 mt-0.5 leading-relaxed">
-              公開の結果が分からないため、自動では再投稿しません。Instagram
-              のプロフィールを確認して選んでください。
+              公開結果を確認できなかったため、自動での再投稿は行いません。Instagram
+              上で投稿の有無を確認し、いずれかを選択してください。
             </p>
             <div className="mt-2 flex gap-1.5">
               <Button
@@ -115,7 +115,7 @@ function JobRow({ job }: { job: JobSummary }): React.JSX.Element {
                   )
                 }
               >
-                公開されていた
+                公開済み
               </Button>
               <Button
                 size="sm"
@@ -125,11 +125,11 @@ function JobRow({ job }: { job: JobSummary }): React.JSX.Element {
                       jobId: job.id,
                       resolution: { kind: 'notPublished' },
                     }),
-                    '未公開として記録しました。再試行できます。',
+                    '未公開として記録しました',
                   )
                 }
               >
-                公開されていなかった
+                未公開
               </Button>
             </div>
           </div>
@@ -187,7 +187,7 @@ function JobRow({ job }: { job: JobSummary }): React.JSX.Element {
           const approved = await attempt(backend.invoke('approve_publish', { jobId: job.id }));
           if (approved !== undefined) {
             setConfirming(false);
-            toast.success('公開を始めました');
+            toast.success('公開を開始しました');
           }
         }}
       />
@@ -203,9 +203,7 @@ function Summary({ jobs }: { jobs: readonly JobSummary[] }): React.JSX.Element {
   const problems = count('problem');
   if (working + waiting + problems === 0) {
     return (
-      <span className="text-2xs text-ink-3">
-        {jobs.length === 0 ? '投稿キューは空です' : 'すべて完了しています'}
-      </span>
+      <span className="text-2xs text-ink-3">{jobs.length === 0 ? 'ジョブなし' : 'すべて完了'}</span>
     );
   }
   return (
@@ -214,7 +212,7 @@ function Summary({ jobs }: { jobs: readonly JobSummary[] }): React.JSX.Element {
       {waiting > 0 ? (
         <span className="tabular text-accent flex items-center gap-1.5 font-semibold">
           <span className="bg-accent size-1.5 rounded-full" />
-          公開待ち {waiting}
+          承認待ち {waiting}
         </span>
       ) : null}
       {problems > 0 ? (
@@ -248,9 +246,7 @@ export function QueuePanel(): React.JSX.Element {
         )}
       >
         {jobs.length === 0 ? (
-          <p className="text-ink-3 px-4 py-6 text-center text-[12px]">
-            下書きを「投稿キューへ」追加すると、ここで書き出しから公開まで進みます。
-          </p>
+          <p className="text-ink-3 px-4 py-6 text-center text-[12px]">ジョブはありません</p>
         ) : (
           <ul className="overflow-y-auto">
             {[...active, ...finished].map((job) => (

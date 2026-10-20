@@ -39,7 +39,7 @@ describe('publish confirmation', () => {
     await app.user.click(screen.getByRole('button', { name: '公開する' }));
     const dialog = await screen.findByRole('alertdialog', { name: 'この内容で公開しますか？' });
     expect(dialog).toHaveTextContent('朝の港 #helsinki');
-    expect(dialog).toHaveTextContent('2枚（1枚目がカバー）');
+    expect(dialog).toHaveTextContent('2枚');
     expect(approvals()).toHaveLength(0);
 
     await app.user.click(within(dialog).getByRole('button', { name: 'キャンセル' }));

@@ -13,7 +13,7 @@ export function useCreateDraft(): (title: string, photoIds: readonly PhotoId[]) 
   return useCallback(
     async (title, photoIds) => {
       if (photoIds.length === 0) {
-        toast('採用した写真がありません。P キーで採用してから作成してください。');
+        toast('採用写真がありません');
         return;
       }
       const draft = await attempt(
@@ -23,9 +23,7 @@ export function useCreateDraft(): (title: string, photoIds: readonly PhotoId[]) 
         return;
       }
       if (photoIds.length > LIMITS.carouselMaxItems) {
-        toast.warning(
-          `カルーセルは${LIMITS.carouselMaxItems}枚までです。下書きで枚数を減らしてください。`,
-        );
+        toast.warning(`カルーセルの上限（${LIMITS.carouselMaxItems}枚）を超えています`);
       }
       navigate({ kind: 'composer', draftId: draft.id });
     },

@@ -75,12 +75,12 @@ test('folder to published carousel on the mock publisher', async ({ page }) => {
 
   await page.getByRole('button', { name: '投稿キューへ' }).click();
   const queue = page.getByRole('region', { name: '投稿キュー' });
-  await expect(queue.getByText('公開待ち')).toBeVisible({ timeout: 30_000 });
+  await expect(queue.getByText('承認待ち')).toBeVisible({ timeout: 30_000 });
   await shot(page, '05-queue');
 
   await queue.getByRole('button', { name: '公開する' }).click();
   const confirm = page.getByRole('alertdialog', { name: 'この内容で公開しますか？' });
-  await expect(confirm).toContainText('3枚（1枚目がカバー）');
+  await expect(confirm).toContainText('3枚');
   await expect(confirm).toContainText('ヘルシンキの朝。');
   await shot(page, '06-publish-confirm');
   await confirm.getByRole('button', { name: '公開する' }).click();
@@ -94,7 +94,7 @@ test('settings dialog', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: '設定' }).click();
   const dialog = page.getByRole('dialog', { name: '設定' });
-  await expect(dialog.getByRole('group', { name: '公開方法' })).toBeVisible();
+  await expect(dialog.getByRole('group', { name: '投稿先' })).toBeVisible();
   await expect(dialog.getByText('未接続').first()).toBeVisible();
   await shot(page, '08-settings');
 });
@@ -121,7 +121,7 @@ test('connects an Instagram account from settings', async ({ page }) => {
   await dialog.getByLabel('リダイレクト URI').fill('https://localhost/callback');
   await dialog.getByLabel('アプリシークレット').fill('app-secret');
   await dialog.getByRole('button', { name: 'Instagram に接続' }).click();
-  const redirect = dialog.getByLabel(/^移動先のアドレス/u);
+  const redirect = dialog.getByLabel(/^リダイレクト先 URL/u);
   await expect(redirect).toBeVisible();
   await redirect.scrollIntoViewIfNeeded();
   await shot(page, '09-settings-instagram-redirect');

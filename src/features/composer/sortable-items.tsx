@@ -87,9 +87,7 @@ function Row({
             </span>
           ) : null}
         </div>
-        <div className="text-ink-2 truncate text-[12px]">
-          {photo?.fileName ?? '見つからない写真'}
-        </div>
+        <div className="text-ink-2 truncate text-[12px]">{photo?.fileName ?? '不明な写真'}</div>
       </div>
       <button
         type="button"
@@ -137,8 +135,7 @@ export function SortableItems({
       accessibility={{
         announcements,
         screenReaderInstructions: {
-          draggable:
-            'スペースキーで持ち上げ、上下の矢印キーで移動、もう一度スペースキーで置きます。Escape で取り消します。',
+          draggable: 'Space で選択、上下の矢印キーで移動、Space で確定、Escape で取り消し。',
         },
       }}
     >

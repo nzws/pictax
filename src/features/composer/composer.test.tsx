@@ -87,7 +87,9 @@ describe('composer', () => {
     await app.user.paste(Array.from({ length: 31 }, (_, i) => `#tag${i}`).join(' '));
 
     expect(counter('ハッシュタグ')).toBe('ハッシュタグ31/ 30');
-    expect(screen.getByRole('alert')).toHaveTextContent('ハッシュタグは30個までです（現在31個）。');
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'ハッシュタグが上限を超えています（31 / 30個）',
+    );
     expect(screen.getByRole('button', { name: '投稿キューへ' })).toBeDisabled();
 
     await app.user.clear(caption);
@@ -99,7 +101,7 @@ describe('composer', () => {
     const app = await renderApp();
     await openComposerWithPickedPhotos(app);
     await app.user.click(screen.getByRole('button', { name: '投稿キューへ' }));
-    await screen.findByRole('button', { name: /^投稿キューで確認/u }, { timeout: 3000 });
+    await screen.findByRole('button', { name: /^投稿キューを表示/u }, { timeout: 3000 });
     expect(screen.getByRole('textbox', { name: 'キャプション' })).toBeDisabled();
 
     const queue = screen.getByRole('region', { name: '投稿キュー' });
@@ -161,7 +163,7 @@ describe('composer', () => {
 
     await app.user.click(screen.getByRole('button', { name: '投稿キューへ' }));
 
-    await screen.findByText('下書きを保存できなかったため、投稿キューに追加しませんでした。');
+    await screen.findByText('下書きの保存に失敗したため、投稿キューへの追加を中止しました');
     await expect(app.backend.invoke('list_jobs')).resolves.toStrictEqual([]);
   });
 
@@ -173,7 +175,7 @@ describe('composer', () => {
     await app.user.clear(screen.getByRole('textbox', { name: '下書きのタイトル' }));
     await afterAutosave();
 
-    expect(screen.getByRole('alert')).toHaveTextContent('タイトルを入力してください。');
+    expect(screen.getByRole('alert')).toHaveTextContent('タイトルが未入力です');
     expect(screen.getByRole('button', { name: '投稿キューへ' })).toBeDisabled();
     const [draft] = await app.backend.invoke('list_drafts');
     expect(draft?.title).toBe(before?.title);

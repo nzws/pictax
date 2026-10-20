@@ -45,7 +45,7 @@ export function Pane({
         {recommended ? (
           <span
             className="bg-accent-soft text-accent shrink-0 rounded-sm px-1.5 leading-5"
-            title="自動スコアが最も高い写真です（参考）"
+            title="自動スコア最上位（参考値）"
           >
             おすすめ
           </span>

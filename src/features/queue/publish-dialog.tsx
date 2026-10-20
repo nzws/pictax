@@ -5,7 +5,7 @@ import type { JobSummary } from '../../bindings/JobSummary';
 import { ConfirmDialog } from '../../ui/sheet';
 import { JobCover } from './job-cover';
 
-const PUBLISHER_LABEL = { mock: 'モック（実際には投稿しません）', instagram: 'Instagram' } as const;
+const PUBLISHER_LABEL = { mock: 'モック（送信なし）', instagram: 'Instagram' } as const;
 
 /** The job's frozen rendered files in carousel order: exactly the images that will be posted. */
 function RenderedStrip({ job }: { job: JobSummary }): React.JSX.Element {
@@ -70,7 +70,7 @@ export function PublishDialog({
       open={open}
       onOpenChange={onOpenChange}
       title="この内容で公開しますか？"
-      description="公開すると取り消せません。内容を確認してください。"
+      description="公開後は取り消せません。"
       confirmLabel="公開する"
       busy={busy}
       onConfirm={() => {
@@ -83,7 +83,7 @@ export function PublishDialog({
           <dt className="text-ink-3">タイトル</dt>
           <dd className="truncate">{job.title}</dd>
           <dt className="text-ink-3">枚数</dt>
-          <dd className="tabular">{job.itemCount}枚（1枚目がカバー）</dd>
+          <dd className="tabular">{job.itemCount}枚</dd>
           <dt className="text-ink-3">投稿先</dt>
           <dd>{PUBLISHER_LABEL[job.publisher]}</dd>
         </dl>

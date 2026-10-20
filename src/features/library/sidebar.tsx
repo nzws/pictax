@@ -131,7 +131,7 @@ function GroupsSection(): React.JSX.Element {
       ))}
       {marked.length >= 2 ? (
         <li className="bg-accent-soft mt-1.5 flex items-center gap-2 rounded-md px-2.5 py-1.5">
-          <span className="text-2xs text-ink flex-1">{marked.length}件を選択中</span>
+          <span className="text-2xs text-ink flex-1">{marked.length}件選択中</span>
           <Button size="sm" tone="quiet" onClick={() => setMarked([])}>
             解除
           </Button>
@@ -203,7 +203,7 @@ export function Sidebar(): React.JSX.Element {
         }
       >
         {roots.length === 0 ? (
-          <li className="text-2xs text-ink-3 px-2.5 py-1">まだフォルダがありません</li>
+          <li className="text-2xs text-ink-3 px-2.5 py-1">フォルダなし</li>
         ) : null}
         {roots.map((root) => (
           <Item
@@ -234,9 +234,7 @@ export function Sidebar(): React.JSX.Element {
       {groups.length > 0 ? <GroupsSection /> : null}
       <Section title="下書き">
         {drafts.length === 0 ? (
-          <li className="text-2xs text-ink-3 px-2.5 py-1 leading-relaxed">
-            写真を採用して「下書きを作成」から始めます
-          </li>
+          <li className="text-2xs text-ink-3 px-2.5 py-1 leading-relaxed">下書きなし</li>
         ) : null}
         {drafts.map((draft) => {
           const job = jobs.find((candidate) => candidate.id === draft.activeJobId);

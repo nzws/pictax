@@ -84,7 +84,7 @@ describe('instagram connection', () => {
       );
     });
     const state = new URL(lastOpened(opened)).searchParams.get('state');
-    await app.user.click(await within(dialog).findByLabelText(/^移動先のアドレス/u));
+    await app.user.click(await within(dialog).findByLabelText(/^リダイレクト先 URL/u));
     await app.user.paste(`https://localhost/callback?code=AQB123&state=${state}#_`);
     await app.user.click(within(dialog).getByRole('button', { name: '接続を完了' }));
 

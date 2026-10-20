@@ -43,7 +43,7 @@ export function toBackendError(raw: unknown): BackendError {
 const KIND_LABEL: Record<ErrorKind, string> = {
   internal: '内部エラー',
   notFound: '見つかりません',
-  invalid: '入力が正しくありません',
+  invalid: '入力値が不正です',
   conflict: '現在の状態では実行できません',
   publish: '投稿エラー',
 };

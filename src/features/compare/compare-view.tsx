@@ -143,15 +143,15 @@ export function CompareView({
           ←→ 移動　P 採用　X 除外　Space 100%表示　E 編集
         </span>
         <Segmented<Count>
-          label="並べる枚数"
+          label="表示枚数"
           className="w-[148px]"
           value={count}
           onChange={setCount}
           options={[
             { value: '1', label: '1', title: '1枚表示' },
-            { value: '2', label: '2', title: '2枚並べる' },
-            { value: '3', label: '3', title: '3枚並べる' },
-            { value: '4', label: '4', title: '4枚並べる' },
+            { value: '2', label: '2', title: '2枚表示' },
+            { value: '3', label: '3', title: '3枚表示' },
+            { value: '4', label: '4', title: '4枚表示' },
           ]}
         />
         <Button icon="zoom" aria-pressed={zoom} onClick={() => setZoom((value) => !value)}>

@@ -22,7 +22,7 @@ function AccountStatus({
   onDisconnect: () => void;
 }): React.JSX.Element {
   if (status === null) {
-    return <span className="text-2xs text-ink-3">確認しています</span>;
+    return <span className="text-2xs text-ink-3">確認中</span>;
   }
   if (!status.connected) {
     return (
@@ -125,7 +125,7 @@ export function InstagramAccount({
         />
       </Row>
       {step === 'pasteRedirect' && status?.connected !== true ? (
-        <Field label="移動先のアドレス" hint="許可したあとブラウザに表示されたもの">
+        <Field label="リダイレクト先 URL" hint="認可後にブラウザに表示された URL">
           {(id) => (
             <div className="flex items-center gap-2">
               <input

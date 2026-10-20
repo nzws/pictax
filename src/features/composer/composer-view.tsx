@@ -108,13 +108,13 @@ function Composer({ draft }: { draft: Draft }): React.JSX.Element {
     setBusy(true);
     if (!(await writer.flush())) {
       setBusy(false);
-      toast.error('下書きを保存できなかったため、投稿キューに追加しませんでした。');
+      toast.error('下書きの保存に失敗したため、投稿キューへの追加を中止しました');
       return;
     }
     const queued = await attempt(backend.invoke('enqueue_draft', { draftId: draft.id }));
     setBusy(false);
     if (queued !== undefined) {
-      toast.success('投稿キューに追加しました。準備ができたら公開を確認します。');
+      toast.success('投稿キューに追加しました');
       setQueueOpen(true);
     }
   };
@@ -170,7 +170,7 @@ function Composer({ draft }: { draft: Draft }): React.JSX.Element {
           className="border-line bg-chrome flex min-h-0 flex-col gap-5 overflow-y-auto border-l p-4"
         >
           <div>
-            <h2 className="text-ink-2 mb-1.5 text-[12px] font-semibold">縦横比（全写真に適用）</h2>
+            <h2 className="text-ink-2 mb-1.5 text-[12px] font-semibold">縦横比（全写真共通）</h2>
             <Segmented<Aspect>
               label="縦横比"
               options={ASPECT_OPTIONS}
@@ -205,12 +205,9 @@ function Composer({ draft }: { draft: Draft }): React.JSX.Element {
               </Button>
             ) : (
               <Button className="h-9" icon="queue" onClick={() => setQueueOpen(true)}>
-                投稿キューで確認（{JOB_STATE[job.state].label}）
+                投稿キューを表示（{JOB_STATE[job.state].label}）
               </Button>
             )}
-            <p className="text-2xs text-ink-3 leading-relaxed">
-              書き出しと転送はバックグラウンドで進みます。公開は準備が終わったあと、キューで確認してから行います。
-            </p>
           </div>
         </section>
       </div>
@@ -218,7 +215,7 @@ function Composer({ draft }: { draft: Draft }): React.JSX.Element {
         open={confirmDelete}
         onOpenChange={setConfirmDelete}
         title="下書きを削除しますか？"
-        description={`「${title}」を削除します。写真と編集内容はライブラリに残ります。`}
+        description={`「${title}」を削除します。写真と編集内容は削除されません。`}
         confirmLabel="削除"
         onConfirm={() => {
           setConfirmDelete(false);
@@ -234,7 +231,7 @@ export function ComposerView({ draftId }: { draftId: DraftId }): React.JSX.Eleme
   if (draft === undefined) {
     return (
       <div className="bg-surround text-ink-3 grid h-full place-items-center text-[12.5px]">
-        下書きを読み込んでいます
+        読み込み中
       </div>
     );
   }

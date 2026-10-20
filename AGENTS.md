@@ -34,6 +34,7 @@ A local-first macOS desktop app that indexes a folder of camera photos, groups s
 - **Instagram only publishes on explicit approval.** Nothing calls `media_publish` except the `approve_publish` path. Development uses `PublisherKind::Mock`.
 - **Secrets live in the macOS keychain.** Never put them in SQLite, settings JSON or logs.
 - **Lint strictness is intentional.** Clippy runs `pedantic` + `nursery` and denies `unwrap`, `expect`, `panic` and indexing outside tests. oxlint enables every non-nursery category. Fix the code rather than disabling a rule. If a rule truly does not fit, turn it off in config with a reason, not inline.
+- **UI copy is labels, not narration.** Write UI text as formal written Japanese (書き言葉): noun phrases or short 「〜します」 sentences. Do not narrate what the app does (「〜自動的にグループに分けます」「〜しましょう」). Add explanatory text only where a wrong action is likely or irreversible, such as unknown publish outcomes, delete confirmation, or what the mock publisher does.
 - **Name TS files in kebab-case** and use named exports only.
 - **Preview must match export.** The colour math (`src/lib/color.ts`) and geometry (`src/lib/geometry.ts`) mirror `edit/color.rs` and `edit/geometry.rs`. The colour side is pinned by `src-tauri/tests/fixtures/color-vectors.json`. Apply geometry first and colour second, as the export does.
 - **Review milestones with Codex.** Run `.audit/reviews/codex-review.sh <base-sha> <out.md> "<focus>"` (read-only `codex exec`) after a feature merges. Fix confirmed findings with a regression test that fails first.
