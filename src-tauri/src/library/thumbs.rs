@@ -42,6 +42,22 @@ pub fn write_thumb(image: &RgbImage, thumbs_dir: &Path, fingerprint: &str) -> Ap
     write_jpeg_atomic(image, &thumb_path(thumbs_dir, fingerprint), THUMB_QUALITY)
 }
 
+/// Deletes the thumbnail and preview cached for `fingerprint`. Best effort: a file that
+/// is already gone or cannot be deleted is only logged.
+pub fn remove_cached(thumbs_dir: &Path, previews_dir: &Path, fingerprint: &str) {
+    for path in [
+        thumb_path(thumbs_dir, fingerprint),
+        preview_path(previews_dir, fingerprint),
+    ] {
+        match std::fs::remove_file(&path) {
+            Err(err) if err.kind() != std::io::ErrorKind::NotFound => {
+                tracing::warn!(%err, path = %path.display(), "cannot delete cached proxy");
+            }
+            _ => {}
+        }
+    }
+}
+
 /// Returns the cached display proxy, decoding the source on first request.
 pub fn ensure_preview(previews_dir: &Path, source: &Path, fingerprint: &str) -> AppResult<PathBuf> {
     let dest = preview_path(previews_dir, fingerprint);

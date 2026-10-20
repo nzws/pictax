@@ -113,6 +113,21 @@ pub fn spawn_import(state: &AppState, root: &LibraryRoot) -> AppResult<()> {
     Ok(())
 }
 
+/// Stops any import of the root, forgets the root and its photos, then deletes cached
+/// proxies no remaining photo uses. Source files are never touched.
+pub fn remove_root(state: &AppState, root_id: RootId) -> AppResult<()> {
+    state.imports.cancel(root_id);
+    let removed = repo::remove_root(&mut state.db.lock(), root_id)?;
+    state.events.emit(AppEvent::PhotosChanged {
+        photo_ids: removed.photo_ids,
+    });
+    state.events.emit(AppEvent::GroupsChanged);
+    for fingerprint in &removed.orphaned_fingerprints {
+        thumbs::remove_cached(&state.paths.thumbs, &state.paths.previews, fingerprint);
+    }
+    Ok(())
+}
+
 /// Restarts every import that a crash or quit cut short. Safe to call any time, since an
 /// import of an up-to-date root only rescans it.
 pub fn resume_interrupted(state: &AppState) -> AppResult<()> {
@@ -701,7 +716,7 @@ mod tests {
         assert_eq!(again.id, h.root.id, "adding the same folder is idempotent");
 
         let removed = repo::remove_root(&mut h.state.db.lock(), h.root.id).unwrap();
-        assert_eq!(removed.len(), 2);
+        assert_eq!(removed.photo_ids.len(), 2);
         assert!(h.photos().is_empty());
         assert!(h.groups().is_empty());
     }
@@ -755,6 +770,39 @@ mod tests {
         store_outcome(&h.state, &stale, &Ok(AnalyzedPhoto::default()));
 
         assert_eq!(h.photo_named("a.jpg").import_state, ImportState::Pending);
+    }
+
+    #[test]
+    fn removing_a_root_deletes_proxies_no_other_photo_uses() {
+        let h = Harness::new();
+        h.write("own.jpg", &shot_jpeg(0, 0));
+        h.write("shared.jpg", &shot_jpeg(1, 0));
+        h.import();
+        let other = tempfile::tempdir().unwrap();
+        std::fs::write(other.path().join("copy.jpg"), shot_jpeg(1, 0)).unwrap();
+        let other_root =
+            repo::add_root(&h.state.db.lock(), other.path().to_str().unwrap()).unwrap();
+        let ticket = h.state.imports.begin(other_root.id).unwrap();
+        run_import(&h.state, &ticket, other.path()).unwrap();
+        drop(ticket);
+
+        let proxies = |name: &str| {
+            let id = h.photo_named(name).id;
+            let (source, fp) = repo::photo_source(&h.state.db.lock(), id).unwrap();
+            let preview = thumbs::ensure_preview(&h.state.paths.previews, &source, &fp).unwrap();
+            (thumb_path(&h.state.paths.thumbs, &fp), preview)
+        };
+        let own = proxies("own.jpg");
+        let shared = proxies("shared.jpg");
+        assert_eq!(shared, proxies("copy.jpg"), "same content, same proxies");
+
+        remove_root(&h.state, h.root.id).unwrap();
+
+        assert!(!own.0.exists() && !own.1.exists(), "own proxies deleted");
+        assert!(
+            shared.0.exists() && shared.1.exists(),
+            "copy.jpg still uses them"
+        );
     }
 
     #[test]

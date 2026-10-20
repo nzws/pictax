@@ -1,6 +1,6 @@
 //! SQL for library roots and photos.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use rusqlite::{Connection, OptionalExtension, Row, params};
@@ -118,20 +118,43 @@ fn now_text() -> AppResult<String> {
         .map_err(|err| AppError::Invalid(err.to_string()))
 }
 
+#[derive(Debug, Default)]
+pub struct RemovedRoot {
+    pub photo_ids: Vec<PhotoId>,
+    /// Fingerprints of removed photos that no remaining photo shares, whose cached
+    /// proxies can go.
+    pub orphaned_fingerprints: Vec<String>,
+}
+
 /// Deletes a root and, through the foreign key cascade, its photos, then any group left
-/// empty. Returns the ids of the photos that went with it.
-pub fn remove_root(conn: &mut Connection, id: RootId) -> AppResult<Vec<PhotoId>> {
+/// empty.
+pub fn remove_root(conn: &mut Connection, id: RootId) -> AppResult<RemovedRoot> {
     let tx = conn.transaction()?;
-    let photo_ids = tx
-        .prepare("SELECT id FROM photo WHERE root_id = ?1")?
-        .query_map([id], |row| row.get(0))?
-        .collect::<Result<Vec<PhotoId>, _>>()?;
+    let removed: Vec<(PhotoId, String)> = tx
+        .prepare("SELECT id, fingerprint FROM photo WHERE root_id = ?1")?
+        .query_map([id], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<Result<_, _>>()?;
     if tx.execute("DELETE FROM library_root WHERE id = ?1", [id])? == 0 {
         return Err(AppError::NotFound(format!("library root {id}")));
     }
     groups::prune_empty(&tx)?;
+    let remaining: HashSet<String> = tx
+        .prepare("SELECT DISTINCT fingerprint FROM photo")?
+        .query_map([], |row| row.get(0))?
+        .collect::<Result<_, _>>()?;
     tx.commit()?;
-    Ok(photo_ids)
+    let mut orphaned: Vec<String> = removed
+        .iter()
+        .map(|(_, fp)| fp)
+        .filter(|fp| !fp.is_empty() && !remaining.contains(*fp))
+        .cloned()
+        .collect();
+    orphaned.sort();
+    orphaned.dedup();
+    Ok(RemovedRoot {
+        photo_ids: removed.into_iter().map(|(id, _)| id).collect(),
+        orphaned_fingerprints: orphaned,
+    })
 }
 
 /// What the database knows about a file from the previous scan.
