@@ -1,0 +1,24 @@
+{
+  "$schema": "./node_modules/oxfmt/configuration_schema.json",
+  "printWidth": 100,
+  "singleQuote": true,
+  "trailingComma": "all",
+  "sortImports": {},
+  "sortPackageJson": true,
+  "sortTailwindcss": {},
+  "ignorePatterns": [
+    "pnpm-lock.yaml",
+    "src-tauri/target",
+    "src-tauri/gen",
+    "dist",
+    "coverage",
+    "skills",
+    ".agents",
+    ".claude",
+    "skills-lock.json",
+    "playwright-report",
+    "test-results",
+    ".audit",
+    "docs/instagram_photo_workflow_spec.md"
+  ]
+}

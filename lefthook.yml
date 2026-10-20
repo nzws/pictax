@@ -1,0 +1,16 @@
+pre-commit:
+  parallel: true
+  commands:
+    format:
+      glob: '*.{ts,tsx,js,json,css,md,html,yml,yaml}'
+      run: pnpm exec oxfmt --check {staged_files}
+    lint:
+      glob: '*.{ts,tsx}'
+      run: pnpm exec oxlint {staged_files}
+    rustfmt:
+      glob: '*.rs'
+      run: mise x -- cargo fmt --manifest-path src-tauri/Cargo.toml --check
+pre-push:
+  commands:
+    check:
+      run: mise x -- pnpm check

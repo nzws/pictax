@@ -1,0 +1,9 @@
+ts	phase	decision	why	evidence	result
+2026-10-20T03:31:15Z	frame	build Tauri2+React+Rust+SQLite app per spec, vertical slice through MockPublisher first	spec section 10 orders vertical MVP before Instagram/AI	docs/instagram_photo_workflow_spec.md	open
+2026-10-20T03:31:15Z	frame	installed rust stable via mise, pinned node 24 in mise.toml	no rust on machine; Tauri needs it; mise keeps it per-project	mise.toml	rustc 1.99.1
+2026-10-20T03:31:15Z	frame	TypeScript 6.0 and ESLint 9 instead of TS7/ESLint10	typescript-eslint peer range <6.1, jsx-a11y peer eslint<=9	npm view peerDependencies	decided
+2026-10-20T03:31:15Z	frame	use macOS sips for HEIC/RAW decode instead of bundling libvips/libheif	ships with macOS so no native distribution problem; spec prefers installable bundle	spec section 5	decided
+2026-10-20T03:44:37Z	frame	switched JS lint/format to oxlint (type-aware, all non-nursery categories as error) + oxfmt	user asked for oxlint/oxfmt instead of eslint/prettier	.oxlintrc.json .oxfmtrc.json	lint green
+2026-10-20T03:44:37Z	design	photo.group_id FK instead of group_photo join table; selection columns on photo	a photo belongs to at most one group, so the join table allowed an illegal state	src-tauri/migrations/0001_init.sql	decided
+2026-10-20T03:44:37Z	design	publish job = state machine + frozen snapshot + idempotent progress record	edits during processing must not change the post; restart must resume without double publish	src-tauri/src/publish/mod.rs	decided
+2026-10-20T03:44:38Z	design	no official Instagram Login SDK exists; hand-written reqwest client for graph.instagram.com, official aws-sdk-s3 for R2 staging	user asked to use SDKs where they exist; Meta Business SDK only targets graph.facebook.com and is not Rust	web search results 2026-10-20	decided
