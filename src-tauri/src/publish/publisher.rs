@@ -255,6 +255,11 @@ impl MockPublisher {
             c.status = ContainerStatus::Expired;
         }
     }
+
+    /// Instagram no longer knows the container at all.
+    pub fn forget(&self, container: &ContainerId) {
+        self.lock().containers.remove(&container.0);
+    }
 }
 
 fn mock_api_error(kind: ApiErrorKind, message: &str) -> PublishError {
@@ -305,7 +310,10 @@ impl Publisher for MockPublisher {
     ) -> BoxFuture<'a, PublishResult<ContainerStatus>> {
         Box::pin(self.call(|state| {
             let Some(c) = state.containers.get_mut(&container.0) else {
-                return Ok(ContainerStatus::Expired);
+                return Err(mock_api_error(
+                    ApiErrorKind::ContainerExpired,
+                    "container not found",
+                ));
             };
             if c.status == ContainerStatus::InProgress {
                 if c.polls_until_finished == 0 {

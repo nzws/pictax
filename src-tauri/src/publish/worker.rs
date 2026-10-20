@@ -11,7 +11,9 @@ use tokio::sync::{Notify, Semaphore};
 use tokio::task::JoinSet;
 
 use super::jobs::{self, JobRow};
-use super::publisher::{ContainerStatus, ImageRole, PublishError, Publisher};
+use super::publisher::{
+    ApiErrorKind, ContainerStatus, ImageRole, PublishError, PublishResult, Publisher,
+};
 use super::render::Renderer;
 use super::stage::{Stager, staging_key};
 use super::{
@@ -120,11 +122,17 @@ enum Reuse {
     Recreate,
 }
 
-fn reuse(status: &ContainerStatus) -> Step<Reuse> {
+/// Instagram answers a container it no longer has (24 / 2207008) with an error, not a
+/// status, so that error means the same as `EXPIRED`.
+fn reuse(status: PublishResult<ContainerStatus>) -> Step<Reuse> {
     match status {
-        ContainerStatus::InProgress | ContainerStatus::Finished => Ok(Reuse::Keep),
-        ContainerStatus::Expired | ContainerStatus::Error(_) => Ok(Reuse::Recreate),
-        ContainerStatus::Published => Err(Stop::Failed(ALREADY_PUBLISHED.into())),
+        Ok(ContainerStatus::InProgress | ContainerStatus::Finished) => Ok(Reuse::Keep),
+        Ok(ContainerStatus::Expired | ContainerStatus::Error(_)) => Ok(Reuse::Recreate),
+        Err(PublishError::Api(err)) if err.kind == ApiErrorKind::ContainerExpired => {
+            Ok(Reuse::Recreate)
+        }
+        Ok(ContainerStatus::Published) => Err(Stop::Failed(ALREADY_PUBLISHED.into())),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -520,7 +528,7 @@ impl Worker {
     /// recreated child is stale too.
     async fn drop_stale_containers(&self, job: &mut JobRow, publisher: &dyn Publisher) -> Step {
         let parent_stale = match job.progress.container.clone() {
-            Some(parent) => reuse(&publisher.container_status(&parent).await?)? == Reuse::Recreate,
+            Some(parent) => reuse(publisher.container_status(&parent).await)? == Reuse::Recreate,
             None => false,
         };
         let mut changed = parent_stale;
@@ -529,7 +537,7 @@ impl Worker {
         }
         for item in &mut job.progress.items {
             if let Some(child) = item.container.clone()
-                && reuse(&publisher.container_status(&child).await?)? == Reuse::Recreate
+                && reuse(publisher.container_status(&child).await)? == Reuse::Recreate
             {
                 item.container = None;
                 job.progress.container = None;

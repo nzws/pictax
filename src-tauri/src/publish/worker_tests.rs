@@ -602,3 +602,56 @@ fn publishing_cannot_be_cancelled() {
         Err(AppError::Conflict(_))
     ));
 }
+
+/// Instagram answers 24/2207008 for a container it no longer has. Retry must rebuild the
+/// post rather than keep asking about the dead id.
+fn retry_rebuilds_after_instagram_loses(
+    lose: impl Fn(&FaultyPublisher, &JobRow),
+    images_created: usize,
+) {
+    let world = World::new();
+    let process = world.start(&renderer());
+    let id = world.enqueue(3);
+    process.wake.notify_one();
+    let ready = world.wait_for(id, JobState::AwaitingApproval);
+    lose(&world.publisher, &ready);
+
+    world.act(&process, id, JobEvent::Approve).unwrap();
+    world.wait_for(id, JobState::Failed);
+    assert_eq!(world.publisher.calls(Op::Publish), 0);
+
+    world.act(&process, id, JobEvent::Retry).unwrap();
+    world.wait_for(id, JobState::AwaitingApproval);
+    world.act(&process, id, JobEvent::Approve).unwrap();
+    world.wait_for(id, JobState::Published);
+    assert_eq!(world.publisher.published_count(), 1);
+    assert_eq!(world.publisher.calls(Op::CreateImage), images_created);
+    assert_eq!(world.publisher.calls(Op::CreateCarousel), 2);
+}
+
+#[test]
+fn retry_recreates_a_post_container_instagram_no_longer_has() {
+    retry_rebuilds_after_instagram_loses(
+        |instagram, ready| {
+            instagram
+                .instagram
+                .forget(ready.progress.container.as_ref().unwrap());
+        },
+        3,
+    );
+}
+
+#[test]
+fn retry_recreates_a_carousel_item_instagram_no_longer_has() {
+    retry_rebuilds_after_instagram_loses(
+        |instagram, ready| {
+            instagram
+                .instagram
+                .expire(ready.progress.container.as_ref().unwrap());
+            instagram
+                .instagram
+                .forget(ready.progress.items[1].container.as_ref().unwrap());
+        },
+        4,
+    );
+}
