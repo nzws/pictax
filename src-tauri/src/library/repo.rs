@@ -31,8 +31,24 @@ fn root_from_row(row: &Row<'_>) -> rusqlite::Result<LibraryRoot> {
     })
 }
 
-/// Registers `path` as a root, or returns the existing root with that path.
+/// Registers `path` as a root, or returns the existing root with that path. A photo
+/// belongs to exactly one root, so a folder inside or around an existing root is
+/// rejected. `path` must be canonical, as stored paths are.
 pub fn add_root(conn: &Connection, path: &str) -> AppResult<LibraryRoot> {
+    let new = Path::new(path);
+    for root in list_roots(conn)? {
+        let existing = Path::new(&root.path);
+        if existing == new {
+            return Ok(root);
+        }
+        if new.starts_with(existing) || existing.starts_with(new) {
+            return Err(AppError::Invalid(format!(
+                "{path} overlaps the library folder {}. A photo can belong to only one \
+                 library folder, so remove that folder first or choose one outside it.",
+                root.path
+            )));
+        }
+    }
     let now = OffsetDateTime::now_utc()
         .format(&Rfc3339)
         .map_err(|err| AppError::Invalid(err.to_string()))?;
@@ -123,8 +139,8 @@ pub struct ScannedFile {
     pub state: ImportState,
 }
 
-/// Applies one scan: upserts `scanned` and marks `missing` paths. Returns the ids of every
-/// row it touched.
+/// Applies one scan of `root`: upserts `scanned` and marks `missing` paths. A row owned by
+/// another root is left alone. Returns the ids of every row it touched.
 pub fn apply_scan(
     conn: &mut Connection,
     root: RootId,
@@ -139,36 +155,40 @@ pub fn apply_scan(
                (root_id, source_path, file_size, mtime_ms, fingerprint, format, import_state)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
              ON CONFLICT (source_path) DO UPDATE SET
-               root_id = excluded.root_id,
                file_size = excluded.file_size,
                mtime_ms = excluded.mtime_ms,
                fingerprint = excluded.fingerprint,
                format = excluded.format,
                import_state = excluded.import_state,
                import_error = NULL
+             WHERE photo.root_id = excluded.root_id
              RETURNING id",
         )?;
         for file in scanned {
-            touched.push(upsert.query_row(
-                params![
-                    root,
-                    path_text(&file.path)?,
-                    file.size,
-                    file.mtime_ms,
-                    file.fingerprint,
-                    file.format,
-                    file.state,
-                ],
-                |row| row.get(0),
-            )?);
+            let id: Option<PhotoId> = upsert
+                .query_row(
+                    params![
+                        root,
+                        path_text(&file.path)?,
+                        file.size,
+                        file.mtime_ms,
+                        file.fingerprint,
+                        file.format,
+                        file.state,
+                    ],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            touched.extend(id);
         }
         let mut mark = tx.prepare(
             "UPDATE photo SET import_state = 'missing'
-             WHERE source_path = ?1 AND import_state != 'missing' RETURNING id",
+             WHERE source_path = ?1 AND root_id = ?2 AND import_state != 'missing'
+             RETURNING id",
         )?;
         for path in missing {
             if let Some(id) = mark
-                .query_row([path_text(path)?], |row| row.get(0))
+                .query_row(params![path_text(path)?, root], |row| row.get(0))
                 .optional()?
             {
                 touched.push(id);
@@ -422,4 +442,68 @@ pub fn set_rating(conn: &Connection, id: PhotoId, rating: u8) -> AppResult<()> {
         return Err(AppError::NotFound(format!("photo {id}")));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::db::Db;
+
+    #[test]
+    fn rejects_a_root_inside_or_around_an_existing_root() {
+        let db = Db::open_in_memory().unwrap();
+        let photos = add_root(&db.lock(), "/Photos").unwrap();
+
+        for overlapping in ["/Photos/Trip", "/Photos/Trip/Day1", "/"] {
+            assert!(
+                matches!(add_root(&db.lock(), overlapping), Err(AppError::Invalid(_))),
+                "{overlapping} overlaps /Photos"
+            );
+        }
+        assert_eq!(add_root(&db.lock(), "/Photos").unwrap().id, photos.id);
+        add_root(&db.lock(), "/Photos2").unwrap();
+        assert_eq!(list_roots(&db.lock()).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn a_scan_never_takes_over_another_roots_photo() {
+        let db = Db::open_in_memory().unwrap();
+        db.lock()
+            .execute_batch(
+                "INSERT INTO library_root (id, path, added_at) VALUES (1, '/Photos', 'now');
+                 INSERT INTO library_root (id, path, added_at) VALUES (2, '/Photos/Trip', 'now');",
+            )
+            .unwrap();
+        let file = |size| ScannedFile {
+            path: PathBuf::from("/Photos/Trip/a.jpg"),
+            size,
+            mtime_ms: 0,
+            fingerprint: format!("fp{size}"),
+            format: PhotoFormat::Jpeg,
+            state: ImportState::Pending,
+        };
+        let [owned] = apply_scan(&mut db.lock(), RootId(1), &[file(1)], &[])
+            .unwrap()
+            .try_into()
+            .unwrap();
+
+        let touched = apply_scan(
+            &mut db.lock(),
+            RootId(2),
+            &[file(2)],
+            &[PathBuf::from("/Photos/Trip/a.jpg")],
+        )
+        .unwrap();
+
+        assert_eq!(touched, Vec::<PhotoId>::new());
+        let row: (RootId, i64, ImportState) = db
+            .lock()
+            .query_row(
+                "SELECT root_id, file_size, import_state FROM photo WHERE id = ?1",
+                [owned],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(row, (RootId(1), 1, ImportState::Pending));
+    }
 }
