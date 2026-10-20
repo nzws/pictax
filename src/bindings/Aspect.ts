@@ -3,4 +3,4 @@
 /**
  * Output aspect ratios Instagram accepts for feed images (width / height).
  */
-export type Aspect = 'portrait' | 'square' | 'landscape';
+export type Aspect = "portrait" | "square" | "landscape";

@@ -6,7 +6,7 @@ pre-commit:
       run: pnpm exec oxfmt --check {staged_files}
     lint:
       glob: '*.{ts,tsx}'
-      run: pnpm exec oxlint {staged_files}
+      run: pnpm exec oxlint --no-error-on-unmatched-pattern {staged_files}
     rustfmt:
       glob: '*.rs'
       run: mise x -- cargo fmt --manifest-path src-tauri/Cargo.toml --check

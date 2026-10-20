@@ -6,14 +6,4 @@
  * unknown after a crash or timeout; recovery moves it to `NeedsReview`, never back to
  * `Publishing`.
  */
-export type JobState =
-  | 'queued'
-  | 'rendering'
-  | 'staging'
-  | 'preparing'
-  | 'awaitingApproval'
-  | 'publishing'
-  | 'published'
-  | 'failed'
-  | 'needsReview'
-  | 'cancelled';
+export type JobState = "queued" | "rendering" | "staging" | "preparing" | "awaitingApproval" | "publishing" | "published" | "failed" | "needsReview" | "cancelled";

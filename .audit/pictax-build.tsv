@@ -10,3 +10,4 @@ ts	phase	decision	why	evidence	result
 2026-10-20T03:53:12Z	design	colour math defined once in Rust with a JSON vector fixture the TS preview must match	preview and export must not drift (spec section 5); a shared fixture makes drift a test failure	src-tauri/src/edit/color.rs, src-tauri/tests/fixtures/color-vectors.json	rust tests green
 2026-10-20T03:53:12Z	fanout	split work into 4 worktree agents: library+grouping, edit+draft, publish queue, frontend	the IPC contract and types are fixed, so each seam can proceed independently	commit ee5cd69	open
 2026-10-20T03:53:12Z	frame	disabled commit signing in repo config	user said PGP signing not needed and 1Password signer failed	git config commit.gpgsign false	done
+2026-10-20T04:11:40Z	merge	merged edit+draft branch; fixed 3 Codex findings (huge alloc on thin crop, stale export cache, punctuated hashtags)	codex review flagged real bugs with concrete repros	.audit/reviews/02-edit-draft.md, c952df1	87 rust tests green

@@ -3,9 +3,4 @@
 /**
  * Colour adjustments. Each slider is -100..=100 except exposure, which is in EV stops.
  */
-export type Adjustments = {
-  exposure: number;
-  contrast: number;
-  saturation: number;
-  temperature: number;
-};
+export type Adjustments = { exposure: number, contrast: number, saturation: number, temperature: number, };

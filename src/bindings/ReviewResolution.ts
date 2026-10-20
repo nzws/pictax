@@ -3,6 +3,4 @@
 /**
  * How the user resolved a job whose publish outcome was unknown.
  */
-export type ReviewResolution =
-  | { kind: 'wasPublished'; mediaId?: string }
-  | { kind: 'notPublished' };
+export type ReviewResolution = { "kind": "wasPublished", mediaId?: string, } | { "kind": "notPublished" };

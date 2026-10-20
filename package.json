@@ -18,7 +18,7 @@
     "test:e2e": "playwright test",
     "rs:lint": "cd src-tauri && cargo clippy --all-targets --locked -- -D warnings",
     "rs:test": "cd src-tauri && cargo test --locked",
-    "bindings": "cd src-tauri && cargo test --locked export_bindings && cd .. && oxfmt src/bindings",
+    "bindings": "cd src-tauri && cargo test --locked export_bindings",
     "check": "pnpm format:check && pnpm typecheck && pnpm lint && pnpm test && pnpm rs:lint && pnpm rs:test"
   },
   "dependencies": {

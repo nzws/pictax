@@ -4,4 +4,4 @@
  * Crop rectangle in normalized coordinates (0..=1) of the image after quarter turns and
  * straightening have been applied.
  */
-export type CropRect = { x: number; y: number; width: number; height: number };
+export type CropRect = { x: number, y: number, width: number, height: number, };

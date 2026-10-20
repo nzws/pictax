@@ -4,10 +4,4 @@
  * S3-compatible bucket (e.g. Cloudflare R2) that serves staged JPEGs over public HTTPS.
  * Secrets live in the macOS keychain, not here.
  */
-export type StagingSettings = {
-  endpoint: string;
-  bucket: string;
-  region: string;
-  accessKeyId: string;
-  publicBaseUrl: string;
-};
+export type StagingSettings = { endpoint: string, bucket: string, region: string, accessKeyId: string, publicBaseUrl: string, };

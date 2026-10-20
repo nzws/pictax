@@ -20,6 +20,7 @@
     "test-results",
     ".audit",
     "docs/instagram_photo_workflow_spec.md",
-    "src-tauri/tests/fixtures"
+    "src-tauri/tests/fixtures",
+    "src/bindings"
   ]
 }

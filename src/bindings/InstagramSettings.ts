@@ -3,4 +3,4 @@
 /**
  * Instagram app identifiers. The client secret and tokens live in the macOS keychain.
  */
-export type InstagramSettings = { appId: string; redirectUri: string };
+export type InstagramSettings = { appId: string, redirectUri: string, };
