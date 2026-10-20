@@ -2,6 +2,7 @@ import { useApp } from '../../app/store';
 import type { Route } from '../../app/store';
 import { formatCount } from '../../lib/format';
 import { Button } from '../../ui/button';
+import { HelpMenu } from '../help/help-menu';
 
 function useCrumb(route: Route): string | null {
   const groups = useApp((state) => state.groups);
@@ -91,13 +92,16 @@ export function TitleBar(): React.JSX.Element {
       </nav>
       <div data-tauri-drag-region className="h-full flex-1" />
       <ImportStatus />
-      <Button
-        tone="quiet"
-        icon="settings"
-        aria-label="設定"
-        title="設定"
-        onClick={() => setSettingsOpen(true)}
-      />
+      <div className="flex items-center gap-0.5">
+        <HelpMenu />
+        <Button
+          tone="quiet"
+          icon="settings"
+          aria-label="設定"
+          title="設定"
+          onClick={() => setSettingsOpen(true)}
+        />
+      </div>
     </header>
   );
 }

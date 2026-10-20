@@ -1,7 +1,7 @@
 import { clsx } from 'clsx';
 import { useEffect, useRef } from 'react';
 
-import { HOTKEY_TARGET } from '../../app/use-hotkeys';
+import { HOTKEY_TARGET } from '../../app/shortcuts';
 import type { PhotoSummary } from '../../bindings/PhotoSummary';
 import type { PickStatus } from '../../bindings/PickStatus';
 import { PhotoImage } from '../../ui/photo-image';

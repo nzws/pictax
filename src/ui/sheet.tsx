@@ -6,9 +6,9 @@ import type { ReactNode } from 'react';
 // Modals stack above the queue panel (z-20) and stay centred, since no trigger anchors them.
 // They open a few times a session, so they fade in with a slight scale over 200ms ease-out,
 // and reduced motion keeps only the fade.
-const BACKDROP =
+export const MODAL_BACKDROP =
   'fixed inset-0 z-40 bg-black/55 transition-opacity duration-200 ease-(--ease-out) data-starting-style:opacity-0 data-ending-style:opacity-0';
-const POPUP =
+export const MODAL_POPUP =
   'fixed top-1/2 left-1/2 z-50 flex max-h-[min(86vh,760px)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-xl border border-line-strong bg-chrome text-ink shadow-[0_24px_80px_rgb(0_0_0/0.55)] outline-none transition-[opacity,scale] duration-200 ease-(--ease-out) data-starting-style:opacity-0 data-ending-style:opacity-0 motion-safe:data-starting-style:scale-96 motion-safe:data-ending-style:scale-96';
 
 interface SheetProps {
@@ -34,8 +34,8 @@ export function Sheet({
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
-        <Dialog.Backdrop className={BACKDROP} />
-        <Dialog.Popup className={clsx(POPUP, width, 'max-w-[calc(100vw-48px)]')}>
+        <Dialog.Backdrop className={MODAL_BACKDROP} />
+        <Dialog.Popup className={clsx(MODAL_POPUP, width, 'max-w-[calc(100vw-48px)]')}>
           <header className="border-line flex items-start justify-between gap-4 border-b px-5 pt-4 pb-3">
             <div className="min-w-0">
               <Dialog.Title className="text-[15px] font-semibold tracking-[-0.01em]">
@@ -99,8 +99,8 @@ export function ConfirmDialog({
   return (
     <AlertDialog.Root open={open} onOpenChange={onOpenChange}>
       <AlertDialog.Portal>
-        <AlertDialog.Backdrop className={BACKDROP} />
-        <AlertDialog.Popup className={clsx(POPUP, 'w-[440px] max-w-[calc(100vw-48px)]')}>
+        <AlertDialog.Backdrop className={MODAL_BACKDROP} />
+        <AlertDialog.Popup className={clsx(MODAL_POPUP, 'w-[440px] max-w-[calc(100vw-48px)]')}>
           <div className="px-5 pt-5">
             <AlertDialog.Title className="text-[15px] font-semibold tracking-[-0.01em]">
               {title}

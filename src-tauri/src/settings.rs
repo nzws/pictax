@@ -29,6 +29,8 @@ pub struct Settings {
     pub group_hash_distance: u8,
     pub staging: StagingSettings,
     pub instagram: InstagramSettings,
+    /// Whether the first-launch guide has been finished or skipped.
+    pub onboarding_completed: bool,
 }
 
 /// S3-compatible bucket (e.g. Cloudflare R2) that serves staged JPEGs over public HTTPS.
@@ -66,6 +68,7 @@ impl Default for Settings {
             group_hash_distance: 18,
             staging: StagingSettings::default(),
             instagram: InstagramSettings::default(),
+            onboarding_completed: false,
         }
     }
 }
@@ -193,6 +196,40 @@ mod tests {
         };
         save(&db.lock(), again.clone()).unwrap();
         assert_eq!(load(&db.lock()).unwrap(), again);
+    }
+
+    #[test]
+    fn settings_saved_before_onboarding_existed_load_as_not_onboarded() {
+        let db = Db::open_in_memory().unwrap();
+        let mut stored = serde_json::to_value(Settings {
+            jpeg_quality: 80,
+            ..Settings::default()
+        })
+        .unwrap();
+        stored
+            .as_object_mut()
+            .unwrap()
+            .remove("onboardingCompleted");
+        db.lock()
+            .execute(
+                "INSERT INTO setting (key, value_json) VALUES (?1, ?2)",
+                (SETTINGS_KEY, stored.to_string()),
+            )
+            .unwrap();
+        let loaded = load(&db.lock()).unwrap();
+        assert_eq!(loaded.jpeg_quality, 80);
+        assert!(!loaded.onboarding_completed);
+    }
+
+    #[test]
+    fn onboarding_completion_persists() {
+        let db = Db::open_in_memory().unwrap();
+        let done = Settings {
+            onboarding_completed: true,
+            ..Settings::default()
+        };
+        save(&db.lock(), done).unwrap();
+        assert!(load(&db.lock()).unwrap().onboarding_completed);
     }
 
     #[test]
