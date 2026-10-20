@@ -266,11 +266,13 @@ fn analyze_all(
                     let Some(photo) = pending.get(next.fetch_add(1, Ordering::Relaxed)) else {
                         break;
                     };
-                    let ok = store_outcome(state, photo.id, &analyze(photo, &state.paths.thumbs));
-                    reporter
-                        .lock()
-                        .unwrap_or_else(PoisonError::into_inner)
-                        .record(photo.id, ok);
+                    let outcome = analyze(photo, &state.paths.thumbs);
+                    if let Some(ok) = store_outcome(state, photo, &outcome) {
+                        reporter
+                            .lock()
+                            .unwrap_or_else(PoisonError::into_inner)
+                            .record(photo.id, ok);
+                    }
                 }
             });
         }
@@ -282,16 +284,25 @@ fn analyze_all(
     *progress = reporter.progress;
 }
 
-fn store_outcome(state: &AppState, id: PhotoId, outcome: &AppResult<AnalyzedPhoto>) -> bool {
+/// Returns whether the photo ended up ready, or `None` when the row it was analysed from
+/// is gone or has changed since, so the outcome no longer applies to anything.
+fn store_outcome(
+    state: &AppState,
+    pending: &PendingPhoto,
+    outcome: &AppResult<AnalyzedPhoto>,
+) -> Option<bool> {
     let stored = match outcome {
-        Ok(photo) => repo::record_ready(&state.db.lock(), id, photo),
-        Err(err) => repo::record_failure(&state.db.lock(), id, &err.to_string()),
+        Ok(photo) => repo::record_ready(&state.db.lock(), pending, photo),
+        Err(err) => repo::record_failure(&state.db.lock(), pending, &err.to_string()),
     };
-    if let Err(err) = stored {
-        tracing::warn!(%err, %id, "cannot record import result");
-        return false;
+    match stored {
+        Ok(true) => Some(outcome.is_ok()),
+        Ok(false) => None,
+        Err(err) => {
+            tracing::warn!(%err, id = %pending.id, "cannot record import result");
+            Some(false)
+        }
     }
-    outcome.is_ok()
 }
 
 /// Reads metadata, writes the thumbnail and computes similarity signals for one photo.
@@ -341,6 +352,7 @@ mod tests {
 
     use super::*;
     use crate::db::Db;
+    use crate::error::AppError;
     use crate::events::RecordingSink;
     use crate::grouping::GroupSummary;
     use crate::library::exif::test_support::{ExifSpec, jpeg_with_exif};
@@ -625,7 +637,7 @@ mod tests {
                 &[a, PhotoId(999)],
                 PickStatus::Rejected
             ),
-            Err(crate::error::AppError::NotFound(_))
+            Err(AppError::NotFound(_))
         ));
         assert_eq!(
             h.photo_named("a.jpg").status,
@@ -655,6 +667,57 @@ mod tests {
         assert_eq!(removed.len(), 2);
         assert!(h.photos().is_empty());
         assert!(h.groups().is_empty());
+    }
+
+    fn scan_only(state: &AppState, root: &LibraryRoot) {
+        let found = scan::discover(Path::new(&root.path));
+        let known = repo::known_files(&state.db.lock(), root.id).unwrap();
+        let plan = plan_scan(&found, &known, &state.paths.thumbs);
+        repo::apply_scan(&mut state.db.lock(), root.id, &plan.scanned, &plan.missing).unwrap();
+    }
+
+    #[test]
+    fn a_cancelled_worker_cannot_overwrite_another_photo() {
+        let h = Harness::new();
+        h.write("old.jpg", &shot_jpeg(0, 0));
+        scan_only(&h.state, &h.root);
+        let stale = repo::pending_photos(&h.state.db.lock(), h.root.id)
+            .unwrap()
+            .remove(0);
+        repo::remove_root(&mut h.state.db.lock(), h.root.id).unwrap();
+
+        let other = tempfile::tempdir().unwrap();
+        std::fs::write(other.path().join("new.jpg"), shot_jpeg(1, 0)).unwrap();
+        let root = repo::add_root(&h.state.db.lock(), other.path().to_str().unwrap()).unwrap();
+        scan_only(&h.state, &root);
+        let fresh = h.photo_named("new.jpg");
+        assert_ne!(fresh.id, stale.id, "photo ids are never reused");
+
+        let late = AnalyzedPhoto {
+            camera: Some("stale worker".to_owned()),
+            ..AnalyzedPhoto::default()
+        };
+        store_outcome(&h.state, &stale, &Ok(late));
+        store_outcome(&h.state, &stale, &Err(AppError::Invalid("late".to_owned())));
+
+        let detail = repo::get_photo(&h.state.db.lock(), &h.state.paths.thumbs, fresh.id).unwrap();
+        assert_eq!(detail.summary.import_state, ImportState::Pending);
+        assert_eq!((detail.camera, detail.import_error), (None, None));
+    }
+
+    #[test]
+    fn a_stale_outcome_for_a_reused_id_is_dropped() {
+        let h = Harness::new();
+        h.write("a.jpg", &shot_jpeg(0, 0));
+        scan_only(&h.state, &h.root);
+        let mut stale = repo::pending_photos(&h.state.db.lock(), h.root.id)
+            .unwrap()
+            .remove(0);
+        stale.path = h.library.path().join("someone-else.jpg");
+
+        store_outcome(&h.state, &stale, &Ok(AnalyzedPhoto::default()));
+
+        assert_eq!(h.photo_named("a.jpg").import_state, ImportState::Pending);
     }
 
     #[test]

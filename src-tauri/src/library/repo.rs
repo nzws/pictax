@@ -228,15 +228,29 @@ pub struct AnalyzedPhoto {
     pub sharpness: f64,
 }
 
-pub fn record_ready(conn: &Connection, id: PhotoId, photo: &AnalyzedPhoto) -> AppResult<()> {
-    conn.execute(
-        "UPDATE photo SET import_state = 'ready', import_error = NULL,
-           width = ?2, height = ?3, shot_at = ?4, gps_lat = ?5, gps_lon = ?6, camera = ?7,
-           lens = ?8, focal_length_mm = ?9, aperture = ?10, exposure_time = ?11, iso = ?12,
-           dhash = ?13, sharpness = ?14
-         WHERE id = ?1",
+/// Matches only the exact pending row an analysis started from, so an outcome that
+/// outlived its row (root removed, file rescanned) changes nothing.
+const PENDING_MATCH: &str = "id = ?1 AND source_path = ?2 AND fingerprint = ?3
+    AND import_state = 'pending'";
+
+/// Stores a successful analysis. Returns `false` when `pending` no longer matches its row.
+pub fn record_ready(
+    conn: &Connection,
+    pending: &PendingPhoto,
+    photo: &AnalyzedPhoto,
+) -> AppResult<bool> {
+    let updated = conn.execute(
+        &format!(
+            "UPDATE photo SET import_state = 'ready', import_error = NULL,
+               width = ?4, height = ?5, shot_at = ?6, gps_lat = ?7, gps_lon = ?8, camera = ?9,
+               lens = ?10, focal_length_mm = ?11, aperture = ?12, exposure_time = ?13,
+               iso = ?14, dhash = ?15, sharpness = ?16
+             WHERE {PENDING_MATCH}"
+        ),
         params![
-            id,
+            pending.id,
+            path_text(&pending.path)?,
+            pending.fingerprint,
             photo.width,
             photo.height,
             photo.shot_at,
@@ -252,15 +266,23 @@ pub fn record_ready(conn: &Connection, id: PhotoId, photo: &AnalyzedPhoto) -> Ap
             photo.sharpness,
         ],
     )?;
-    Ok(())
+    Ok(updated > 0)
 }
 
-pub fn record_failure(conn: &Connection, id: PhotoId, error: &str) -> AppResult<()> {
-    conn.execute(
-        "UPDATE photo SET import_state = 'failed', import_error = ?2 WHERE id = ?1",
-        params![id, error],
+/// Stores a failed analysis. Returns `false` when `pending` no longer matches its row.
+pub fn record_failure(conn: &Connection, pending: &PendingPhoto, error: &str) -> AppResult<bool> {
+    let updated = conn.execute(
+        &format!(
+            "UPDATE photo SET import_state = 'failed', import_error = ?4 WHERE {PENDING_MATCH}"
+        ),
+        params![
+            pending.id,
+            path_text(&pending.path)?,
+            pending.fingerprint,
+            error
+        ],
     )?;
-    Ok(())
+    Ok(updated > 0)
 }
 
 const SUMMARY_COLUMNS: &str = "
