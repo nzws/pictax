@@ -275,6 +275,13 @@ export class FakePhotos {
     return path;
   }
 
+  /** `suggest_straighten`: every third photo has no line; the rest lean a fixed ±3° or less. */
+  suggestStraighten(id: PhotoId): number | null {
+    this.#store.photo(id);
+    const tenths = ((id * 37) % 61) - 30;
+    return id % 3 === 0 ? null : (tenths || 12) / 10;
+  }
+
   getRecipe(id: PhotoId): EditRecipe {
     return this.#store.photo(id).recipe ?? DEFAULT_RECIPE;
   }

@@ -46,6 +46,7 @@ export interface Commands {
   save_recipe: (args: { photoId: PhotoId; recipe: EditRecipe }) => null;
   export_photo: (args: { photoId: PhotoId }) => string;
   get_render_preview: (args: { photoId: PhotoId; aspect: Aspect | null }) => string;
+  suggest_straighten: (args: { photoId: PhotoId }) => number | null;
   list_drafts: () => Draft[];
   create_draft: (args: { title: string; aspect: Aspect; photoIds: PhotoId[] }) => Draft;
   update_draft: (args: { draftId: DraftId; patch: DraftPatch }) => Draft;

@@ -172,6 +172,7 @@ export function createFakeBackend(options: FakeBackendOptions = {}): Backend {
       return `/Users/demo/Library/Caches/pictax/exports/${photoId}.jpg`;
     },
     get_render_preview: ({ photoId, aspect }) => photos.renderPreview(photoId, aspect),
+    suggest_straighten: ({ photoId }) => photos.suggestStraighten(photoId),
     list_drafts: () => publishing.listDrafts(),
     create_draft: ({ title, aspect, photoIds }) => publishing.createDraft(title, aspect, photoIds),
     update_draft: ({ draftId, patch }) => publishing.updateDraft(draftId, patch),
