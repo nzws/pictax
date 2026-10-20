@@ -7,7 +7,7 @@ import type { JobSummary } from '../../bindings/JobSummary';
 import type { PhotoId } from '../../bindings/PhotoId';
 import type { PublisherKind } from '../../bindings/PublisherKind';
 import type { ReviewResolution } from '../../bindings/ReviewResolution';
-import { draftIssues } from '../../lib/caption';
+import { draftIssues, titleError } from '../../lib/caption';
 import { draftId, jobId } from '../../lib/ids';
 import {
   ACTIVE_STATES,
@@ -96,7 +96,12 @@ export class FakePublishing {
 
   updateDraft(id: DraftId, patch: DraftPatch): Draft {
     const draft = this.#draft(id);
-    draft.title = patch.title ?? draft.title;
+    const title = patch.title?.trim();
+    const titleIssue = title === undefined ? null : titleError(title);
+    if (titleIssue !== null) {
+      fail('invalid', titleIssue);
+    }
+    draft.title = title ?? draft.title;
     draft.caption = patch.caption ?? draft.caption;
     draft.aspect = patch.aspect ?? draft.aspect;
     return this.#touch(draft);

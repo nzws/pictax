@@ -29,6 +29,20 @@ export function countCaption(caption: string): CaptionCounts {
   };
 }
 
+/** `draft::TITLE_MAX_CHARS` in Rust. */
+export const TITLE_MAX_CHARS = 100;
+
+/** Mirrors `draft::parse_title`: the trimmed title must be non-empty and within the limit. */
+export function titleError(title: string): string | null {
+  const trimmed = title.trim();
+  if (trimmed === '') {
+    return 'タイトルを入力してください。';
+  }
+  return countCaption(trimmed).chars > TITLE_MAX_CHARS
+    ? `タイトルは${TITLE_MAX_CHARS}文字までです。`
+    : null;
+}
+
 export function draftIssues(
   caption: string,
   photoIds: readonly PhotoId[],
