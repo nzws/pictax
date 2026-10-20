@@ -3,7 +3,8 @@ import { userEvent } from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
 import { respondingChords } from '../test/responding-chords';
-import { HOTKEY_TARGET, SCREEN_IDS, SHORTCUTS, chordLabel, useShortcuts } from './shortcuts';
+import { HOTKEY_TARGET } from './key-events';
+import { SCREEN_IDS, SHORTCUTS, chordLabel, useShortcuts } from './shortcuts';
 import type { Shortcut, ShortcutInput } from './shortcuts';
 
 function CompareKeys({ onKey }: { onKey: (id: string) => void }): React.JSX.Element {
