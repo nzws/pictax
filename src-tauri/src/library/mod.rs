@@ -147,5 +147,7 @@ text_enum_sql!(PickStatus {
 pub mod commands;
 pub mod exif;
 pub mod features;
+pub mod import;
+pub mod repo;
 pub mod scan;
 pub mod thumbs;
