@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { FINE_CELLS, guideLines } from './guide-lines';
+import { FINE_CELLS, MAX_LINES_PER_AXIS, guideLines } from './guide-lines';
 
 /** The spacing of evenly spaced lines. */
 const spacing = (lines: readonly number[]): number =>
@@ -21,5 +21,15 @@ describe('guideLines', () => {
     // A gap of dx crop widths is dx · aspect crop heights.
     expect(spacing(xs) * aspect).toBeCloseTo(spacing(ys), 9);
     expect(Math.min(xs.length, ys.length)).toBe(FINE_CELLS - 1);
+  });
+});
+
+describe('fine grid density', () => {
+  it('stays bounded for an extreme crop aspect', () => {
+    for (const aspect of [800, 1 / 800]) {
+      const { xs, ys } = guideLines('fine', aspect);
+      expect(xs.length).toBeLessThanOrEqual(MAX_LINES_PER_AXIS);
+      expect(ys.length).toBeLessThanOrEqual(MAX_LINES_PER_AXIS);
+    }
   });
 });

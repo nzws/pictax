@@ -7,14 +7,21 @@ export type GuideKind = 'thirds' | 'fine';
 /** Cells along the crop's shorter side in the fine grid. */
 export const FINE_CELLS = 8;
 
+/**
+ * Upper bound on fine-grid lines per axis. Square cells on a very long, thin crop would need
+ * thousands of lines; past this the cells stretch instead.
+ */
+export const MAX_LINES_PER_AXIS = 41;
+
 /** Line positions as fractions of the crop's width (`xs`) and height (`ys`). */
 export interface GuideLines {
   xs: readonly number[];
   ys: readonly number[];
 }
 
-/** Lines `step` apart through the centre, strictly inside 0..1. */
-function centred(step: number): number[] {
+/** Lines `wanted` apart (wider when that exceeds the line cap) through the centre, inside 0..1. */
+function centred(wanted: number): number[] {
+  const step = Math.max(wanted, 1 / (MAX_LINES_PER_AXIS + 1));
   const reach = Math.floor(0.5 / step - 1e-9);
   return Array.from({ length: reach * 2 + 1 }, (_, i) => 0.5 + (i - reach) * step);
 }

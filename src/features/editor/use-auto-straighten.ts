@@ -18,8 +18,9 @@ export interface AutoStraighten {
 
 /**
  * Asks the backend for the straighten angle that levels the photo and applies it as one undo
- * step. The angle replaces the current one; the rest of the recipe is whatever it is when the
- * answer arrives.
+ * step. If the angle or quarter turns changed while the estimate ran (a manual edit, reset or
+ * undo), the answer is dropped so it never overrides the user's newer choice; other edits made
+ * meanwhile are kept.
  */
 export function useAutoStraighten(photoId: PhotoId, editor: RecipeEditor): AutoStraighten {
   const backend = useBackend();
@@ -38,6 +39,7 @@ export function useAutoStraighten(photoId: PhotoId, editor: RecipeEditor): AutoS
   }, [levellings]);
 
   const level = async (): Promise<void> => {
+    const { straightenDeg: startDeg, quarterTurns: startTurns } = editor.recipe;
     running.current = true;
     setBusy(true);
     const degrees = await attempt(backend.invoke('suggest_straighten', { photoId }));
@@ -47,7 +49,11 @@ export function useAutoStraighten(photoId: PhotoId, editor: RecipeEditor): AutoS
       toast('水平を検出できませんでした');
     } else if (degrees !== undefined) {
       const straightenDeg = Number(degrees.toFixed(1));
-      editor.apply((recipe) => ({ ...recipe, straightenDeg }));
+      editor.apply((recipe) =>
+        recipe.straightenDeg === startDeg && recipe.quarterTurns === startTurns
+          ? { ...recipe, straightenDeg }
+          : recipe,
+      );
       setLevellings((count) => count + 1);
     }
   };

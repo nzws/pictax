@@ -1,0 +1,5 @@
+1. **Medium — [use-auto-straighten.ts:49](/Users/nzws/ghq/github.com/nzws/pictax/src/features/editor/use-auto-straighten.ts:49)**  
+   Start auto straighten, then manually change the angle or select “すべてリセット” before estimation finishes. The late result unconditionally overwrites that newer choice and autosaves it. Track a revision for straighten changes and discard results superseded by manual edits, reset, or undo. Continue preserving unrelated edits through the functional update.
+
+2. **Medium — [guide-lines.ts:19](/Users/nzws/ghq/github.com/nzws/pictax/src/features/editor/guide-lines.ts:19)**  
+   Grid size grows with crop aspect ratio, even while hidden. A valid 1600×2 proxy with crop height `0.05` generates 128,006 fine-grid lines; `GuideLayer` renders each twice, creating 256,012 SVG elements on every editor render. This causes substantial rendering and interaction overhead for a tiny image. Bound grid density using displayed pixel spacing or a maximum line count, or render a repeating SVG pattern.
