@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { useBackend } from '../../app/backend-context';
 import { SHORTCUTS } from '../../app/shortcuts';
-import { scopeFilter, useApp } from '../../app/store';
+import { scopeFilter, scopeKey, useApp } from '../../app/store';
 import type { Scope } from '../../app/store';
 import { useBackendQuery } from '../../app/use-backend-query';
 import type { GroupId } from '../../bindings/GroupId';
@@ -103,6 +103,7 @@ export function LibraryView(): React.JSX.Element {
   const selection = useApp((state) => state.selection);
   const setSelection = useApp((state) => state.setSelection);
   const navigate = useApp((state) => state.navigate);
+  const scrollOffsets = useApp((state) => state.listMemory.scroll);
   const actions = usePhotoActions();
   const createDraft = useCreateDraft();
   const { photos, loading } = usePhotos(scope);
@@ -117,14 +118,20 @@ export function LibraryView(): React.JSX.Element {
   const scopeGroup =
     scope.kind === 'group' ? groups.find((group) => group.id === scope.groupId) : undefined;
 
+  // Drop selected photos that left the list. Check against the loaded photos themselves: the
+  // grid's reported layout lags a render behind a list switch, and the list is empty while it
+  // loads, and either would wipe a selection the user came back to.
   useEffect(() => {
-    if (layout !== null) {
-      const next = prune(selection, layout.order);
+    if (!loading) {
+      const next = prune(
+        selection,
+        photos.map((photo) => photo.id),
+      );
       if (next !== selection) {
         setSelection(next);
       }
     }
-  }, [layout, selection, setSelection]);
+  }, [photos, loading, selection, setSelection]);
 
   const openCompare = useCallback(
     (id: PhotoId) => {
@@ -196,6 +203,8 @@ export function LibraryView(): React.JSX.Element {
             <EmptyLibrary />
           ) : (
             <PhotoGrid
+              key={scopeKey(scope)}
+              scrollMemory={{ offsets: scrollOffsets, key: scopeKey(scope) }}
               label={`${title}の写真`}
               photos={photos}
               sections={sections}

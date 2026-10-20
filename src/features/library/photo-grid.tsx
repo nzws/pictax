@@ -34,6 +34,8 @@ interface PhotoGridProps {
   renderHeaderActions?: (groupId: GroupId | null) => ReactNode;
   /** Reports the layout so arrow keys can move by rows. */
   onLayout: (layout: GridLayout) => void;
+  /** Where this list's scroll offset is remembered, so returning to it lands in the same place. */
+  scrollMemory: { offsets: Map<string, number>; key: string };
 }
 
 function Stars({ rating }: { rating: number }): React.JSX.Element | null {
@@ -159,6 +161,7 @@ export function PhotoGrid({
   cellSize,
   renderHeaderActions,
   onLayout,
+  scrollMemory,
 }: PhotoGridProps): React.JSX.Element {
   const scrollRef = useRef<HTMLDivElement>(null);
   const { width } = useElementSize(scrollRef);
@@ -183,6 +186,27 @@ export function PhotoGrid({
     paddingStart: PADDING - (layout.rows[0]?.kind === 'header' ? 8 : 0),
     paddingEnd: 72,
     getItemKey: (index) => layout.rows[index]?.key ?? index,
+    initialOffset: () => scrollMemory.offsets.get(scrollMemory.key) ?? 0,
+    onChange: (instance) => {
+      scrollMemory.offsets.set(scrollMemory.key, instance.scrollOffset ?? 0);
+    },
+  });
+
+  // Coming back from compare or the editor: hand keyboard focus back to the photo that was
+  // focused, so culling continues without a click. The cell appears only after the photos load
+  // and the virtualizer renders the restored scroll range, so retry after every render until it
+  // exists; once focused this does nothing.
+  const pendingFocus = useRef(selection.focus);
+  useEffect(() => {
+    const id = pendingFocus.current;
+    if (id === null) {
+      return;
+    }
+    const cell = scrollRef.current?.querySelector<HTMLElement>(`[data-photo-id="${id}"]`);
+    if (cell !== null && cell !== undefined) {
+      pendingFocus.current = null;
+      cell.focus({ preventScroll: true });
+    }
   });
 
   useEffect(() => {

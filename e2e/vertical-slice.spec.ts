@@ -1,27 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
-const SHOTS = 'e2e/screenshots';
-
-/** Screenshots once enter/exit transitions have settled, so dialogs are captured opaque. */
-async function shot(page: Page, name: string): Promise<void> {
-  await page.waitForFunction(() =>
-    document.getAnimations().every((animation) => animation.playState !== 'running'),
-  );
-  await page.screenshot({ path: `${SHOTS}/${name}.png` });
-}
-
-/** Opens the app as a returning user would see it: the first-launch guide skipped. */
-async function open(page: Page, path = '/'): Promise<void> {
-  await page.goto(path);
-  const guide = page.getByRole('dialog', { name: '使い方ガイド' });
-  await guide.getByRole('button', { name: 'スキップ' }).click();
-  await expect(guide).toBeHidden();
-}
-
-function grid(page: Page): ReturnType<Page['getByLabel']> {
-  return page.getByLabel('すべての写真の写真');
-}
+import { SHOTS, grid, open, shot } from './helpers';
 
 test('folder to published carousel on the mock publisher', async ({ page }) => {
   test.setTimeout(90_000);

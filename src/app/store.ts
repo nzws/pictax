@@ -72,10 +72,26 @@ export interface Lists {
   jobs: JobSummary[];
 }
 
+/** Key of a library list in `listMemory`. */
+export function scopeKey(scope: Scope): string {
+  return JSON.stringify(scope);
+}
+
+/**
+ * What each library list looked like when the user left it, so coming back restores it. Scroll
+ * offsets change on every scroll frame and only the grid reads them, so they live in a mutable
+ * map that does not notify subscribers; selections go through `set` like any state.
+ */
+export interface ListMemory {
+  readonly scroll: Map<string, number>;
+  selections: Readonly<Record<string, Selection>>;
+}
+
 export interface AppState extends Lists {
   route: Route;
   scope: Scope;
   selection: Selection;
+  listMemory: ListMemory;
   imports: Readonly<Record<number, ImportProgress>>;
   settingsOpen: boolean;
   queueOpen: boolean;
@@ -97,6 +113,7 @@ export function createAppStore(): AppStore {
     route: { kind: 'library' },
     scope: { kind: 'all' },
     selection: EMPTY_SELECTION,
+    listMemory: { scroll: new Map(), selections: {} },
     imports: {},
     settingsOpen: false,
     queueOpen: false,
@@ -110,7 +127,18 @@ export function createAppStore(): AppStore {
       set({ route });
     },
     setScope: (scope) => {
-      set({ scope, selection: EMPTY_SELECTION, route: { kind: 'library' } });
+      set((state) => {
+        const selections = {
+          ...state.listMemory.selections,
+          [scopeKey(state.scope)]: state.selection,
+        };
+        return {
+          scope,
+          selection: selections[scopeKey(scope)] ?? EMPTY_SELECTION,
+          route: { kind: 'library' },
+          listMemory: { scroll: state.listMemory.scroll, selections },
+        };
+      });
     },
     setSelection: (selection) => {
       set({ selection });
