@@ -36,6 +36,14 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let db = db::Db::open(&data_dir.join("pictax.sqlite3"))?;
     let events: Arc<dyn EventSink> = Arc::new(TauriSink(app.handle().clone()));
     let publish = publish::Handle::default();
+    let worker = publish::live::worker(
+        &db,
+        &paths,
+        Arc::clone(&events),
+        &publish,
+        Arc::new(publish::render::MissingRenderer),
+    )?;
+    tauri::async_runtime::spawn(worker.run());
     app.manage(AppState {
         db,
         paths,

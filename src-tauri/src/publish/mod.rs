@@ -1,4 +1,6 @@
+use std::future::Future;
 use std::path::PathBuf;
+use std::pin::Pin;
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
@@ -11,6 +13,16 @@ use crate::ids::{DraftId, JobId, PhotoId};
 
 pub mod commands;
 pub mod jobs;
+pub mod live;
+pub mod publisher;
+pub mod render;
+pub mod stage;
+#[cfg(test)]
+pub mod testing;
+pub mod worker;
+
+/// Object-safe async return type for the `Stager` and `Publisher` seams.
+pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
 /// What commands share with the background worker. Commands only write the database and
 /// call `wake`; the worker does every slow or networked step.
