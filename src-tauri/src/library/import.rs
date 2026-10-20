@@ -23,7 +23,7 @@ use crate::imaging::decode_upright;
 use crate::library::exif::{self as exif_meta, ExifMeta};
 use crate::library::features::{dhash, dhash_to_hex, sharpness};
 use crate::library::repo::{self, AnalyzedPhoto, KnownFile, PendingPhoto, ScannedFile};
-use crate::library::scan::{self, FoundFile};
+use crate::library::scan::{self, Scan};
 use crate::library::thumbs::{self, THUMB_EDGE, thumb_path};
 use crate::library::{ImportProgress, ImportState, LibraryRoot, PhotoFormat};
 use crate::state::AppState;
@@ -120,9 +120,25 @@ pub fn run_import(
     root_path: &Path,
 ) -> AppResult<ImportProgress> {
     let root = ticket.root;
-    let found = scan::discover(root_path);
+    let scan = match scan::discover(root_path) {
+        Ok(scan) => scan,
+        Err(err) => {
+            state.events.emit(AppEvent::ImportProgress {
+                progress: ImportProgress {
+                    root_id: root,
+                    discovered: 0,
+                    processed: 0,
+                    failed: 0,
+                    done: true,
+                    error: Some(format!("cannot read {}: {err}", root_path.display())),
+                },
+            });
+            return Err(err.into());
+        }
+    };
+    let found = &scan.files;
     let known = repo::known_files(&state.db.lock(), root)?;
-    let plan = plan_scan(&found, &known, &state.paths.thumbs);
+    let plan = plan_scan(&scan, &known, &state.paths.thumbs);
     let touched = repo::apply_scan(&mut state.db.lock(), root, &plan.scanned, &plan.missing)?;
     for chunk in touched.chunks(CHANGED_IDS_CHUNK) {
         state.events.emit(AppEvent::PhotosChanged {
@@ -137,6 +153,7 @@ pub fn run_import(
         processed: count(found.len().saturating_sub(pending.len())),
         failed: 0,
         done: false,
+        error: None,
     };
     state.events.emit(AppEvent::ImportProgress {
         progress: progress.clone(),
@@ -165,9 +182,10 @@ struct ScanPlan {
 
 /// Decides which files need (re)recording. A file is current when its size and mtime are
 /// unchanged and its last outcome still stands; a ready photo also needs its thumbnail.
-fn plan_scan(found: &[FoundFile], known: &HashMap<PathBuf, KnownFile>, thumbs: &Path) -> ScanPlan {
+/// A known file is missing only when the scan proves it gone.
+fn plan_scan(scan: &Scan, known: &HashMap<PathBuf, KnownFile>, thumbs: &Path) -> ScanPlan {
     let mut plan = ScanPlan::default();
-    for file in found {
+    for file in &scan.files {
         let current = known.get(&file.path).is_some_and(|k| {
             k.size == file.size
                 && k.mtime_ms == file.mtime_ms
@@ -197,10 +215,14 @@ fn plan_scan(found: &[FoundFile], known: &HashMap<PathBuf, KnownFile>, thumbs: &
             state,
         });
     }
-    let present: HashSet<&Path> = found.iter().map(|f| f.path.as_path()).collect();
+    let present: HashSet<&Path> = scan.files.iter().map(|f| f.path.as_path()).collect();
     plan.missing = known
         .iter()
-        .filter(|(path, k)| k.state != ImportState::Missing && !present.contains(path.as_path()))
+        .filter(|(path, k)| {
+            k.state != ImportState::Missing
+                && !present.contains(path.as_path())
+                && scan.confirms_absent(path)
+        })
         .map(|(path, _)| path.clone())
         .collect();
     plan.missing.sort();
@@ -670,7 +692,7 @@ mod tests {
     }
 
     fn scan_only(state: &AppState, root: &LibraryRoot) {
-        let found = scan::discover(Path::new(&root.path));
+        let found = scan::discover(Path::new(&root.path)).unwrap();
         let known = repo::known_files(&state.db.lock(), root.id).unwrap();
         let plan = plan_scan(&found, &known, &state.paths.thumbs);
         repo::apply_scan(&mut state.db.lock(), root.id, &plan.scanned, &plan.missing).unwrap();
@@ -718,6 +740,61 @@ mod tests {
         store_outcome(&h.state, &stale, &Ok(AnalyzedPhoto::default()));
 
         assert_eq!(h.photo_named("a.jpg").import_state, ImportState::Pending);
+    }
+
+    fn set_mode(path: &Path, mode: u32) {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+    }
+
+    #[test]
+    fn an_unreadable_folder_does_not_mark_its_photos_missing() {
+        let h = Harness::new();
+        h.write("a.jpg", &shot_jpeg(0, 0));
+        let locked = h.write("day1/b.jpg", &shot_jpeg(0, 1));
+        h.import();
+
+        let dir = locked.parent().unwrap();
+        set_mode(dir, 0o000);
+        h.import();
+        set_mode(dir, 0o755);
+
+        assert_eq!(h.photo_named("b.jpg").import_state, ImportState::Ready);
+    }
+
+    #[test]
+    fn a_deleted_folder_marks_its_photos_missing() {
+        let h = Harness::new();
+        h.write("a.jpg", &shot_jpeg(0, 0));
+        let gone = h.write("day1/deep/b.jpg", &shot_jpeg(0, 1));
+        h.import();
+
+        std::fs::remove_dir_all(gone.parent().unwrap().parent().unwrap()).unwrap();
+        h.import();
+
+        assert_eq!(h.photo_named("b.jpg").import_state, ImportState::Missing);
+        assert_eq!(h.photo_named("a.jpg").import_state, ImportState::Ready);
+    }
+
+    #[test]
+    fn an_unavailable_root_fails_without_touching_its_photos() {
+        let h = Harness::new();
+        h.write("a.jpg", &shot_jpeg(0, 0));
+        h.import();
+        h.sink.take();
+
+        let unplugged = h.library.path().with_extension("unplugged");
+        std::fs::rename(h.library.path(), &unplugged).unwrap();
+        let ticket = h.state.imports.begin(h.root.id).unwrap();
+        let result = run_import(&h.state, &ticket, h.library.path());
+        std::fs::rename(&unplugged, h.library.path()).unwrap();
+
+        assert!(result.is_err());
+        assert_eq!(h.photo_named("a.jpg").import_state, ImportState::Ready);
+        assert!(matches!(
+            h.sink.take().as_slice(),
+            [AppEvent::ImportProgress { progress }] if progress.done && progress.error.is_some()
+        ));
     }
 
     #[test]

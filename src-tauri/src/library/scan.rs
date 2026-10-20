@@ -5,8 +5,6 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
-use walkdir::{DirEntry, WalkDir};
-
 use crate::imaging::format_from_path;
 use crate::library::PhotoFormat;
 
@@ -25,44 +23,95 @@ pub struct FoundFile {
     pub format: PhotoFormat,
 }
 
-/// Recursively lists image files under `root`, sorted by path. Hidden files and folders
-/// are skipped, and so are files that are not images at all.
-pub fn discover(root: &Path) -> Vec<FoundFile> {
-    let mut found: Vec<FoundFile> = WalkDir::new(root)
-        .follow_links(false)
-        .into_iter()
-        .filter_entry(|entry| entry.depth() == 0 || !is_hidden(entry))
-        .filter_map(|entry| {
-            entry
-                .inspect_err(|err| tracing::warn!(%err, "skipping unreadable entry"))
-                .ok()
-        })
-        .filter(|entry| entry.file_type().is_file())
-        .filter_map(|entry| {
-            let format = classify(entry.path())?;
-            let meta = entry.metadata().ok()?;
-            Some(FoundFile {
-                path: entry.into_path(),
-                size: i64::try_from(meta.len()).ok()?,
-                mtime_ms: meta
-                    .modified()
-                    .ok()
-                    .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-                    .and_then(|d| i64::try_from(d.as_millis()).ok())
-                    .unwrap_or(0),
-                format,
-            })
-        })
-        .collect();
-    found.sort_by(|a, b| a.path.cmp(&b.path));
-    found
+/// What one walk of a root saw.
+#[derive(Debug, Default)]
+pub struct Scan {
+    /// Image files, sorted by path.
+    pub files: Vec<FoundFile>,
+    /// Folders or entries that could not be read in full; files under them may exist
+    /// without appearing in `files`.
+    pub unreadable: Vec<PathBuf>,
 }
 
-fn is_hidden(entry: &DirEntry) -> bool {
-    entry
-        .file_name()
-        .to_str()
-        .is_some_and(|n| n.starts_with('.'))
+impl Scan {
+    /// Whether a file absent from `files` is known to be gone, rather than hidden behind
+    /// something the walk could not read.
+    pub fn confirms_absent(&self, path: &Path) -> bool {
+        !self.unreadable.iter().any(|dir| path.starts_with(dir))
+    }
+}
+
+/// Recursively lists image files under `root`. Hidden files and folders are skipped, and
+/// so are files that are not images and symlinks. Fails only when `root` itself cannot be
+/// listed, as when its drive is unplugged.
+pub fn discover(root: &Path) -> std::io::Result<Scan> {
+    let mut scan = Scan::default();
+    let mut dirs = vec![root.to_path_buf()];
+    while let Some(dir) = dirs.pop() {
+        let entries = match std::fs::read_dir(&dir) {
+            Ok(entries) => entries,
+            Err(err) if dir == root => return Err(err),
+            Err(err) => {
+                tracing::warn!(%err, dir = %dir.display(), "cannot list folder");
+                scan.unreadable.push(dir);
+                continue;
+            }
+        };
+        for entry in entries {
+            let entry = match entry {
+                Ok(entry) => entry,
+                Err(err) => {
+                    tracing::warn!(%err, dir = %dir.display(), "cannot list folder entry");
+                    scan.unreadable.push(dir.clone());
+                    continue;
+                }
+            };
+            if entry
+                .file_name()
+                .to_str()
+                .is_some_and(|n| n.starts_with('.'))
+            {
+                continue;
+            }
+            let path = entry.path();
+            match entry.file_type() {
+                Ok(kind) if kind.is_dir() => dirs.push(path),
+                Ok(kind) if kind.is_file() => {
+                    let Some(format) = classify(&path) else {
+                        continue;
+                    };
+                    match entry.metadata() {
+                        Ok(meta) => scan.files.push(found_file(path, &meta, format)),
+                        Err(err) => {
+                            tracing::warn!(%err, path = %path.display(), "cannot stat file");
+                            scan.unreadable.push(path);
+                        }
+                    }
+                }
+                Ok(_) => {}
+                Err(err) => {
+                    tracing::warn!(%err, path = %path.display(), "cannot stat entry");
+                    scan.unreadable.push(path);
+                }
+            }
+        }
+    }
+    scan.files.sort_by(|a, b| a.path.cmp(&b.path));
+    Ok(scan)
+}
+
+fn found_file(path: PathBuf, meta: &std::fs::Metadata, format: PhotoFormat) -> FoundFile {
+    FoundFile {
+        path,
+        size: i64::try_from(meta.len()).unwrap_or(i64::MAX),
+        mtime_ms: meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+            .and_then(|d| i64::try_from(d.as_millis()).ok())
+            .unwrap_or(0),
+        format,
+    }
 }
 
 fn classify(path: &Path) -> Option<PhotoFormat> {
@@ -117,6 +166,8 @@ mod tests {
         }
 
         let found: Vec<(String, PhotoFormat)> = discover(root)
+            .unwrap()
+            .files
             .into_iter()
             .map(|f| {
                 let rel = f

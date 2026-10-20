@@ -111,6 +111,9 @@ pub struct ImportProgress {
     pub processed: u32,
     pub failed: u32,
     pub done: bool,
+    /// Set when the import could not run at all, as when the folder is unavailable. The
+    /// root's photos are left as they were.
+    pub error: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, TS)]
