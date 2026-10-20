@@ -40,6 +40,8 @@ const PATHS = {
   zoom: 'M8.5 14a5.5 5.5 0 1 0 0-11 5.5 5.5 0 0 0 0 11zM12.5 12.5l4 4M8.5 6v5M6 8.5h5',
   send: 'M3.5 10 16.5 4l-4 12.5-3-5.5z',
   dot: 'M10 10v.1',
+  grid: 'M3.5 3.5h13v13h-13zM7.8 3.5v13M12.2 3.5v13M3.5 7.8h13M3.5 12.2h13',
+  level: 'M3 14h14M4.5 10.5l11-3.5M14 4.5v1.5M16.5 6.5H15',
 } as const;
 
 export type IconName = keyof typeof PATHS;

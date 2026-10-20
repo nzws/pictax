@@ -5,11 +5,13 @@ use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
 use super::render::{self, RenderOptions};
-use super::{Aspect, EditRecipe};
+use super::{Aspect, EditRecipe, level};
 use crate::db::Db;
 use crate::error::{AppError, AppResult};
 use crate::events::{AppEvent, EventSink};
 use crate::ids::PhotoId;
+use crate::imaging;
+use crate::library::{self, thumbs};
 
 const EXPORT_WIDTH: u32 = 1080;
 const EXPORT_QUALITY: u8 = 90;
@@ -133,6 +135,16 @@ pub fn render_preview(
         aspect,
         (PREVIEW_WIDTH, PREVIEW_QUALITY),
     )
+}
+
+/// The straighten angle that levels the photo, estimated on its upright display proxy, or
+/// `None` when it has no dominant line. Quarter turns do not change it, so it ignores the
+/// recipe. Blocking.
+pub fn suggest_straighten(db: &Db, previews: &Path, photo_id: PhotoId) -> AppResult<Option<f64>> {
+    let (source, fingerprint) = library::repo::photo_source(&db.lock(), photo_id)?;
+    let proxy = thumbs::ensure_preview(previews, &source, &fingerprint)?;
+    let image = imaging::decode_upright(&proxy, None)?;
+    Ok(level::estimate_tilt(&image).map(|estimate| estimate.degrees))
 }
 
 #[cfg(test)]
@@ -299,6 +311,44 @@ mod tests {
             after[2] > before[2],
             "the preview shows the saved exposure, {before:?} -> {after:?}"
         );
+    }
+
+    #[test]
+    fn suggests_the_straighten_that_levels_the_horizon() {
+        let dir = tempfile::tempdir().unwrap();
+        let previews = dir.path().join("previews");
+        std::fs::create_dir(&previews).unwrap();
+        let db = Db::open_in_memory().unwrap();
+        let tilted = dir.path().join("tilted.png");
+        level::scenes::draw(level::scenes::seascape, 3.0)
+            .save(&tilted)
+            .unwrap();
+        let tilted = insert_photo(&db.lock(), tilted.to_str().unwrap(), "ready");
+        db.lock()
+            .execute(
+                "UPDATE photo SET fingerprint = 'tilted' WHERE id = ?1",
+                [tilted],
+            )
+            .unwrap();
+        let blank = dir.path().join("blank.png");
+        image::RgbImage::from_pixel(900, 600, image::Rgb([90, 120, 200]))
+            .save(&blank)
+            .unwrap();
+        let blank = insert_photo(&db.lock(), blank.to_str().unwrap(), "ready");
+        db.lock()
+            .execute(
+                "UPDATE photo SET fingerprint = 'blank' WHERE id = ?1",
+                [blank],
+            )
+            .unwrap();
+
+        let suggestion = suggest_straighten(&db, &previews, tilted).unwrap().unwrap();
+        assert!((suggestion + 3.0).abs() <= 0.3, "suggested {suggestion}");
+        assert_eq!(suggest_straighten(&db, &previews, blank).unwrap(), None);
+        assert!(matches!(
+            suggest_straighten(&db, &previews, PhotoId(99)),
+            Err(AppError::NotFound(_))
+        ));
     }
 
     #[test]

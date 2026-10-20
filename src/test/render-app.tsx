@@ -22,6 +22,7 @@ export async function renderApp(options: FakeBackendOptions = {}): Promise<Rende
     importBatchMs: 1,
     importBatchSize: 500,
     jobStepMs: 5,
+    analysisMs: 1,
     onboarded: true,
     ...options,
   });

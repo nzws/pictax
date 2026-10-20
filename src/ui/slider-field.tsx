@@ -1,5 +1,7 @@
 import { Slider } from '@base-ui/react/slider';
 import { clsx } from 'clsx';
+import { useRef } from 'react';
+import type { FocusEvent, KeyboardEvent, ReactNode } from 'react';
 
 interface SliderFieldProps {
   label: string;
@@ -15,6 +17,63 @@ interface SliderFieldProps {
   /** The drag or key press finished; a good moment to record history. */
   onCommit: (value: number) => void;
   onReset: () => void;
+  /**
+   * The slider became active or idle: active while its thumb is dragged, or while it has
+   * keyboard focus or takes arrow keys. A click that leaves focus behind ends with the drag.
+   */
+  onActiveChange?: (active: boolean) => void;
+  /** A control that sets the same value, shown after the label. */
+  action?: ReactNode;
+}
+
+const ADJUSTING_KEYS = new Set([
+  'ArrowLeft',
+  'ArrowRight',
+  'ArrowUp',
+  'ArrowDown',
+  'PageUp',
+  'PageDown',
+  'Home',
+  'End',
+]);
+
+interface Activity {
+  pointer: boolean;
+  keyboard: boolean;
+}
+
+/** Tracks the two ways a slider is in use and reports when either starts or both stop. */
+function useActivity(onChange: ((active: boolean) => void) | undefined) {
+  const activity = useRef<Activity>({ pointer: false, keyboard: false });
+  const report = (patch: Partial<Activity>): void => {
+    const was = activity.current.pointer || activity.current.keyboard;
+    activity.current = { ...activity.current, ...patch };
+    const now = activity.current.pointer || activity.current.keyboard;
+    if (was !== now) {
+      onChange?.(now);
+    }
+  };
+  return {
+    handlePointerDown: (): void => {
+      report({ pointer: true });
+      const release = (): void => {
+        report({ pointer: false });
+      };
+      globalThis.addEventListener('pointerup', release, { once: true });
+      globalThis.addEventListener('pointercancel', release, { once: true });
+    },
+    handleFocus: (event: FocusEvent): void => {
+      report({ keyboard: event.target.matches(':focus-visible') });
+    },
+    handleBlur: (): void => {
+      report({ keyboard: false });
+    },
+    handleKeyDown: (event: KeyboardEvent): void => {
+      if (ADJUSTING_KEYS.has(event.key)) {
+        report({ keyboard: true });
+      }
+    },
+  };
 }
 
 function single(value: number | readonly number[], fallback: number): number {
@@ -36,7 +95,10 @@ export function SliderField({
   onChange,
   onCommit,
   onReset,
+  onActiveChange,
+  action,
 }: SliderFieldProps): React.JSX.Element {
+  const activity = useActivity(onActiveChange);
   const span = max - min;
   const from = ((Math.min(value, neutral) - min) / span) * 100;
   const to = ((Math.max(value, neutral) - min) / span) * 100;
@@ -52,8 +114,11 @@ export function SliderField({
       onValueCommitted={(next: number | readonly number[]) => onCommit(single(next, neutral))}
       className="group/slider"
     >
-      <div className="mb-1 flex items-baseline justify-between gap-2">
-        <Slider.Label className="text-ink-2 text-[12px]">{label}</Slider.Label>
+      <div className="mb-1 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <Slider.Label className="text-ink-2 text-[12px]">{label}</Slider.Label>
+          {action}
+        </div>
         <div className="flex items-center gap-1">
           <button
             type="button"
@@ -75,7 +140,13 @@ export function SliderField({
           </span>
         </div>
       </div>
-      <Slider.Control className="flex h-5 w-full cursor-pointer touch-none items-center">
+      <Slider.Control
+        onPointerDown={activity.handlePointerDown}
+        onFocus={activity.handleFocus}
+        onBlur={activity.handleBlur}
+        onKeyDown={activity.handleKeyDown}
+        className="flex h-5 w-full cursor-pointer touch-none items-center"
+      >
         <Slider.Track className="relative h-[3px] w-full rounded-full bg-white/10">
           <span
             aria-hidden="true"

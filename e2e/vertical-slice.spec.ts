@@ -214,3 +214,80 @@ test('key labels fit at the narrowest window', async ({ page }) => {
   await expect(sheet.getByRole('region', { name: '編集' })).toContainText('表示中');
   await shot(page, '18-shortcuts-1024');
 });
+
+test('editor guides straightening with a grid', async ({ page }) => {
+  await open(page);
+  await grid(page)
+    .getByRole('button', { name: /^DSC01001\./u })
+    .click();
+  await page.keyboard.press('e');
+  const fine = page.locator('svg[data-guide="fine"]');
+  const thirds = page.locator('svg[data-guide="thirds"]');
+  await expect(fine).toHaveAttribute('data-shown', 'false');
+
+  const straighten = page.getByRole('slider', { name: '傾き補正' });
+  await straighten.focus();
+  for (let step = 0; step < 25; step += 1) {
+    await page.keyboard.press('ArrowRight');
+  }
+  await expect(page.getByText('+2.5°')).toBeVisible();
+  await expect(fine).toHaveAttribute('data-shown', 'true');
+  await shot(page, '19-straighten-grid');
+  await page.getByRole('button', { name: '戻る' }).focus();
+  await expect(fine).toHaveAttribute('data-shown', 'false');
+
+  const toggle = page.getByRole('button', { name: 'グリッド' });
+  await expect(toggle).toContainText('(G)');
+  await page.keyboard.press('g');
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  await expect(fine).toHaveAttribute('data-shown', 'true');
+
+  const crop = page.getByRole('button', { name: /^切り抜き範囲/u });
+  const corner = await crop.evaluate((element) => {
+    const bounds = element.getBoundingClientRect();
+    return { x: bounds.x + 4, y: bounds.y + 4 };
+  });
+  await page.mouse.move(corner.x, corner.y);
+  await page.mouse.down();
+  await page.mouse.move(corner.x + 80, corner.y + 60, { steps: 5 });
+  await expect(thirds).toHaveAttribute('data-shown', 'true');
+  await expect(fine).toHaveAttribute('data-shown', 'false');
+  await shot(page, '20-crop-thirds');
+  await page.mouse.up();
+  await expect(thirds).toHaveAttribute('data-shown', 'false');
+  await expect(fine).toHaveAttribute('data-shown', 'true');
+
+  await page.keyboard.press('g');
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  await expect(fine).toHaveAttribute('data-shown', 'false');
+
+  const auto = page.getByRole('button', { name: '自動' });
+  await expect(auto).toContainText('(L)');
+  await expect(straighten).toHaveAttribute('aria-valuenow', '2.5');
+  await page.keyboard.press('l');
+  await expect(auto).toHaveAttribute('aria-busy', 'true');
+  await page.screenshot({ path: `${SHOTS}/21-auto-straighten-busy.png` });
+  await expect(auto).toHaveAttribute('aria-busy', 'false');
+  const levelled = await straighten.getAttribute('aria-valuenow');
+  expect(levelled).not.toBe('2.5');
+  await expect(fine).toHaveAttribute('data-shown', 'true');
+  await shot(page, '22-auto-straightened');
+  await expect(fine).toHaveAttribute('data-shown', 'false');
+  await page.keyboard.press('Meta+z');
+  await expect(straighten).toHaveAttribute('aria-valuenow', '2.5');
+});
+
+test('auto straighten reports a photo with no line to level by', async ({ page }) => {
+  await open(page);
+  await grid(page)
+    .getByRole('button', { name: /^DSC01003\./u })
+    .click();
+  await page.keyboard.press('e');
+  await page.getByRole('button', { name: '自動' }).click();
+  await expect(page.getByText('水平を検出できませんでした')).toBeVisible();
+  await expect(page.getByRole('slider', { name: '傾き補正' })).toHaveAttribute(
+    'aria-valuenow',
+    '0',
+  );
+  await shot(page, '23-auto-straighten-none');
+});

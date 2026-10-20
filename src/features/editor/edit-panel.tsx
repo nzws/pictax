@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 
+import { SHORTCUTS } from '../../app/shortcuts';
 import type { Adjustments } from '../../bindings/Adjustments';
 import type { CropAspect } from '../../bindings/CropAspect';
 import type { EditRecipe } from '../../bindings/EditRecipe';
@@ -10,6 +11,7 @@ import { DEFAULT_RECIPE, sameRecipe } from '../../lib/recipe';
 import { Button } from '../../ui/button';
 import { Segmented } from '../../ui/segmented';
 import { SliderField } from '../../ui/slider-field';
+import type { AutoStraighten } from './use-auto-straighten';
 import type { RecipeEditor, SaveState } from './use-recipe-editor';
 
 type AspectKey = 'original' | 'free' | 'portrait' | 'square' | 'landscape';
@@ -89,9 +91,14 @@ function PanelSection({
 export function EditPanel({
   editor,
   source,
+  autoStraighten,
+  onStraightening,
 }: {
   editor: RecipeEditor;
   source: Size;
+  autoStraighten: AutoStraighten;
+  /** The straighten slider is being dragged or adjusted from the keyboard. */
+  onStraightening: (active: boolean) => void;
 }): React.JSX.Element {
   const { recipe } = editor;
   const setAdjustment = (key: keyof Adjustments, value: number, record: boolean): void => {
@@ -141,6 +148,20 @@ export function EditPanel({
           onChange={(value) => editor.preview({ ...recipe, straightenDeg: snap(value, 0.1) })}
           onCommit={() => editor.commit()}
           onReset={() => editor.apply({ ...recipe, straightenDeg: 0 })}
+          onActiveChange={onStraightening}
+          action={
+            <Button
+              size="sm"
+              tone="quiet"
+              icon="level"
+              shortcut={SHORTCUTS.editor.keys.autoStraighten}
+              aria-busy={autoStraighten.busy}
+              className="aria-busy:text-ink-3 -my-1 aria-busy:cursor-progress aria-busy:[&_svg]:animate-pulse"
+              onClick={() => autoStraighten.run()}
+            >
+              自動
+            </Button>
+          }
         />
       </PanelSection>
       <PanelSection title="調整">

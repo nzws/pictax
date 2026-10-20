@@ -32,6 +32,20 @@ pub async fn export_photo(state: State<'_, AppState>, photo_id: PhotoId) -> AppR
     Ok(path.to_string_lossy().into_owned())
 }
 
+/// The straighten angle that levels the photo's horizon or verticals, or `None` when it has no
+/// dominant line.
+#[tauri::command]
+pub async fn suggest_straighten(
+    state: State<'_, AppState>,
+    photo_id: PhotoId,
+) -> AppResult<Option<f64>> {
+    let db = state.db.clone();
+    let previews = state.paths.previews.clone();
+    tauri::async_runtime::spawn_blocking(move || repo::suggest_straighten(&db, &previews, photo_id))
+        .await
+        .map_err(|e| AppError::Io(std::io::Error::other(e)))?
+}
+
 /// Renders the photo with its saved recipe, cropped to `aspect`, at preview size under the
 /// cache and returns its path.
 #[tauri::command]

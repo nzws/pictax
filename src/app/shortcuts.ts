@@ -57,6 +57,8 @@ export const SHORTCUTS = {
     title: '編集',
     keys: {
       showOriginal: { chords: ['\\'], label: '補正前を表示（長押し）', hold: true },
+      autoStraighten: { chords: ['l'], label: '傾きを自動補正' },
+      grid: { chords: ['g'], label: 'グリッドの表示を切り替え' },
       undo: { chords: ['mod+z'], label: '取り消す' },
       redo: { chords: ['mod+shift+z'], label: 'やり直す' },
       back: { chords: ['Escape'], label: '戻る' },

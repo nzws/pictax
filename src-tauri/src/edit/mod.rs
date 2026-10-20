@@ -215,5 +215,6 @@ mod tests {
 pub mod color;
 pub mod commands;
 pub mod geometry;
+pub mod level;
 pub mod render;
 pub mod repo;
