@@ -22,16 +22,16 @@ Finder folder (read-only)
 
 The modules are organised by domain, and each holds pure logic plus a thin `commands.rs` adapter.
 
-| Module     | Owns                                                                                                                                       |
-| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `library`  | Library roots, scanning, EXIF extraction, thumbnails and previews, pick status and rating.                                                 |
-| `grouping` | The clustering algorithm and the manual operations: merge, split, move and rename.                                                         |
-| `edit`     | `EditRecipe`, the geometry (quarter turns, straightening with cover scaling, normalized crop), the colour LUT, and JPEG rendering.         |
-| `draft`    | Drafts, item order, validation against Instagram limits, and the frozen snapshot used by jobs.                                             |
-| `publish`  | The job state machine, the background worker, and the `Renderer`, `Stager` and `Publisher` seams with their mock and real implementations. |
-| `settings` | User settings, stored as JSON in the `setting` table.                                                                                      |
-| `imaging`  | Decoding: the `image` crate for JPEG, PNG and TIFF, and macOS `sips` for HEIC and RAW.                                                     |
-| `events`   | One `app-event` channel. Domain code emits through the `EventSink` trait.                                                                  |
+| Module     | Owns                                                                                                                                                                         |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `library`  | Library roots, scanning, EXIF extraction, thumbnails and previews, pick status and rating.                                                                                   |
+| `grouping` | The clustering algorithm and the manual operations: merge, split, move and rename.                                                                                           |
+| `edit`     | `EditRecipe`, the geometry (quarter turns, straightening with cover scaling, normalized crop), the colour LUT, JPEG rendering, and the tilt estimate behind auto straighten. |
+| `draft`    | Drafts, item order, validation against Instagram limits, and the frozen snapshot used by jobs.                                                                               |
+| `publish`  | The job state machine, the background worker, and the `Renderer`, `Stager` and `Publisher` seams with their mock and real implementations.                                   |
+| `settings` | User settings, stored as JSON in the `setting` table.                                                                                                                        |
+| `imaging`  | Decoding: the `image` crate for JPEG, PNG and TIFF, and macOS `sips` for HEIC and RAW.                                                                                       |
+| `events`   | One `app-event` channel. Domain code emits through the `EventSink` trait.                                                                                                    |
 
 ## Key decisions
 
