@@ -23,6 +23,8 @@ export interface FakeBackendOptions {
    * over-limit drafts, jobs in every state, 1,300+ photos); `empty` is a first launch.
    */
   scenario?: FakeScenario;
+  /** Start as if the first-launch guide had already been seen. */
+  onboarded?: boolean;
 }
 
 export type FakeScenario = 'demo' | 'worst' | 'empty';
@@ -97,6 +99,7 @@ export const DEFAULT_SETTINGS: Settings = {
   groupHashDistance: 12,
   staging: { endpoint: '', bucket: '', region: 'auto', accessKeyId: '', publicBaseUrl: '' },
   instagram: { appId: '', redirectUri: '' },
+  onboardingCompleted: false,
 };
 
 function validSettings(settings: Settings): boolean {
@@ -122,7 +125,10 @@ export function createFakeBackend(options: FakeBackendOptions = {}): Backend {
     batchSize: options.importBatchSize ?? 6,
   });
   const groups = new FakeGroups(store);
-  let settings = DEFAULT_SETTINGS;
+  let settings: Settings = {
+    ...DEFAULT_SETTINGS,
+    onboardingCompleted: options.onboarded ?? false,
+  };
   const instagram = new FakeInstagram();
   const publishing = new FakePublishing(store, {
     stepMs: options.jobStepMs ?? 550,

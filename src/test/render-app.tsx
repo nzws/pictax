@@ -13,12 +13,16 @@ export interface RenderedApp extends RenderResult {
   user: UserEvent;
 }
 
-/** The whole app on a fast fake backend: the library imports in one batch. */
+/**
+ * The whole app on a fast fake backend: the library imports in one batch, and the first-launch
+ * guide counts as seen unless `onboarded: false` is passed.
+ */
 export async function renderApp(options: FakeBackendOptions = {}): Promise<RenderedApp> {
   const backend = createFakeBackend({
     importBatchMs: 1,
     importBatchSize: 500,
     jobStepMs: 5,
+    onboarded: true,
     ...options,
   });
   const user = userEvent.setup();

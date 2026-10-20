@@ -31,4 +31,8 @@ groupDistanceM: number,
 /**
  * Max dHash Hamming distance for consecutive shots to count as similar.
  */
-groupHashDistance: number, staging: StagingSettings, instagram: InstagramSettings, };
+groupHashDistance: number, staging: StagingSettings, instagram: InstagramSettings, 
+/**
+ * Whether the first-launch guide has been finished or skipped.
+ */
+onboardingCompleted: boolean, };
