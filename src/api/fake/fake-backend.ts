@@ -18,6 +18,8 @@ export interface FakeBackendOptions {
   importBatchSize?: number;
   /** Delay between publish job steps. */
   jobStepMs?: number;
+  /** How long an image analysis such as `suggest_straighten` takes. */
+  analysisMs?: number;
   /**
    * `demo` seeds a trip library; `worst` the worst realistic data (long names, missing EXIF,
    * over-limit drafts, jobs in every state, 1,300+ photos); `empty` is a first launch.
@@ -202,8 +204,16 @@ export function createFakeBackend(options: FakeBackendOptions = {}): Backend {
 
   return {
     invoke: async (command, ...args) => {
-      // Commands resolve on a later tick, like IPC.
-      await Promise.resolve();
+      // Commands resolve on a later tick, like IPC; an image analysis takes as long as a real one.
+      if (command === 'suggest_straighten') {
+        const analysed = Promise.withResolvers<null>();
+        setTimeout(() => {
+          analysed.resolve(null);
+        }, options.analysisMs ?? 250);
+        await analysed.promise;
+      } else {
+        await Promise.resolve();
+      }
       try {
         const handler = handlers[command];
         return structuredClone(handler(...args));

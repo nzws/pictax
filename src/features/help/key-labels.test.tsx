@@ -59,6 +59,7 @@ describe('controls with a keyboard shortcut', () => {
     expectKeyLabel(screen.getByRole('button', { name: '取り消す' }), '取り消す', editor.undo);
     expectKeyLabel(screen.getByRole('button', { name: 'やり直す' }), 'やり直す', editor.redo);
     expectKeyLabel(screen.getByRole('button', { name: 'グリッド' }), 'グリッド', editor.grid);
+    expectKeyLabel(screen.getByRole('button', { name: '自動' }), '自動', editor.autoStraighten);
     expectEveryShortcutVisible();
   });
 

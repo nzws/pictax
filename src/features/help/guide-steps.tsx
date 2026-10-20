@@ -54,7 +54,13 @@ export const STEPS: readonly GuideStep[] = [
     title: '編集',
     body: '切り抜き・傾き・色を調整します。編集内容は写真ごとに保存し、元の写真には書き込みません。',
     Stage: EditStage,
-    keys: [editor.keys.showOriginal, editor.keys.grid, editor.keys.undo, editor.keys.redo],
+    keys: [
+      editor.keys.showOriginal,
+      editor.keys.autoStraighten,
+      editor.keys.grid,
+      editor.keys.undo,
+      editor.keys.redo,
+    ],
   },
   {
     title: '下書きとキャプション',

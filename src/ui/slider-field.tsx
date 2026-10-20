@@ -1,7 +1,7 @@
 import { Slider } from '@base-ui/react/slider';
 import { clsx } from 'clsx';
 import { useRef } from 'react';
-import type { FocusEvent, KeyboardEvent } from 'react';
+import type { FocusEvent, KeyboardEvent, ReactNode } from 'react';
 
 interface SliderFieldProps {
   label: string;
@@ -22,6 +22,8 @@ interface SliderFieldProps {
    * keyboard focus or takes arrow keys. A click that leaves focus behind ends with the drag.
    */
   onActiveChange?: (active: boolean) => void;
+  /** A control that sets the same value, shown after the label. */
+  action?: ReactNode;
 }
 
 const ADJUSTING_KEYS = new Set([
@@ -94,6 +96,7 @@ export function SliderField({
   onCommit,
   onReset,
   onActiveChange,
+  action,
 }: SliderFieldProps): React.JSX.Element {
   const activity = useActivity(onActiveChange);
   const span = max - min;
@@ -111,8 +114,11 @@ export function SliderField({
       onValueCommitted={(next: number | readonly number[]) => onCommit(single(next, neutral))}
       className="group/slider"
     >
-      <div className="mb-1 flex items-baseline justify-between gap-2">
-        <Slider.Label className="text-ink-2 text-[12px]">{label}</Slider.Label>
+      <div className="mb-1 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <Slider.Label className="text-ink-2 text-[12px]">{label}</Slider.Label>
+          {action}
+        </div>
         <div className="flex items-center gap-1">
           <button
             type="button"

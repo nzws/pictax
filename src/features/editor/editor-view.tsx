@@ -11,6 +11,7 @@ import { Button } from '../../ui/button';
 import { usePreviewPath } from '../compare/use-preview-path';
 import { EditPanel } from './edit-panel';
 import { PreviewStage } from './preview-stage';
+import { useAutoStraighten } from './use-auto-straighten';
 import { useRecipeEditor } from './use-recipe-editor';
 
 /** Non-destructive editor: canvas preview on the left, controls on the right. */
@@ -24,6 +25,7 @@ export function EditorView({
   const backend = useBackend();
   const navigate = useApp((state) => state.navigate);
   const editor = useRecipeEditor(photoId);
+  const autoStraighten = useAutoStraighten(photoId, editor);
   const previewPath = usePreviewPath(photoId);
   const photo = useBackendQuery(
     `photo:${photoId}`,
@@ -43,6 +45,7 @@ export function EditorView({
     redo: () => editor.redo(),
     back: () => navigate(back),
     grid: () => setGridPinned((pinned) => !pinned),
+    autoStraighten: () => autoStraighten.run(),
   });
 
   return (
@@ -95,13 +98,18 @@ export function EditorView({
             url={previewPath === null ? null : backend.fileUrl(previewPath)}
             recipe={editor.recipe}
             showOriginal={before}
-            guide={straightening || gridPinned ? 'fine' : null}
+            guide={straightening || gridPinned || autoStraighten.levelled ? 'fine' : null}
             onCropPreview={(crop) => editor.preview({ ...editor.recipe, crop })}
             onCropCommit={() => editor.commit()}
           />
         </div>
       </section>
-      <EditPanel editor={editor} source={source} onStraightening={setStraightening} />
+      <EditPanel
+        editor={editor}
+        source={source}
+        autoStraighten={autoStraighten}
+        onStraightening={setStraightening}
+      />
     </div>
   );
 }

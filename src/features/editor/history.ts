@@ -14,11 +14,14 @@ export interface History {
   pending: EditRecipe | null;
 }
 
+/** A new recipe, or how to make one from the recipe in force when the change lands. */
+export type RecipeChange = EditRecipe | ((present: EditRecipe) => EditRecipe);
+
 export type HistoryAction =
   | { type: 'load'; recipe: EditRecipe }
   | { type: 'preview'; recipe: EditRecipe }
   | { type: 'commit' }
-  | { type: 'apply'; recipe: EditRecipe }
+  | { type: 'apply'; recipe: RecipeChange }
   | { type: 'undo' }
   | { type: 'redo' };
 
@@ -59,12 +62,14 @@ export function historyReducer(history: History, action: HistoryAction): History
     }
     case 'apply': {
       const settled = settle(history);
-      if (sameRecipe(settled.present, action.recipe)) {
+      const next =
+        typeof action.recipe === 'function' ? action.recipe(settled.present) : action.recipe;
+      if (sameRecipe(settled.present, next)) {
         return settled;
       }
       return {
         past: [...settled.past, settled.present].slice(-LIMIT),
-        present: action.recipe,
+        present: next,
         future: [],
         pending: null,
       };

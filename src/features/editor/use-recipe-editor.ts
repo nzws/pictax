@@ -5,7 +5,7 @@ import type { EditRecipe } from '../../bindings/EditRecipe';
 import type { PhotoId } from '../../bindings/PhotoId';
 import { DEFAULT_RECIPE, sameRecipe } from '../../lib/recipe';
 import { historyReducer, initialHistory } from './history';
-import type { History } from './history';
+import type { History, RecipeChange } from './history';
 import { LatestSaver } from './latest-saver';
 
 const SAVE_DELAY_MS = 400;
@@ -20,7 +20,7 @@ export interface RecipeEditor {
   preview: (recipe: EditRecipe) => void;
   commit: () => void;
   /** A discrete change, recorded immediately. */
-  apply: (recipe: EditRecipe) => void;
+  apply: (recipe: RecipeChange) => void;
   undo: () => void;
   redo: () => void;
 }

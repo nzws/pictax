@@ -28,6 +28,15 @@ describe('edit history', () => {
     expect(historyReducer(dragged, { type: 'undo' }).present).toStrictEqual(DEFAULT_RECIPE);
   });
 
+  it('applies a change to the recipe in force when it lands, as one step', () => {
+    const levelled = run(
+      { type: 'preview', recipe: withExposure(0.5) },
+      { type: 'apply', recipe: (present) => ({ ...present, straightenDeg: -1.2 }) },
+    );
+    expect(levelled.present).toStrictEqual({ ...withExposure(0.5), straightenDeg: -1.2 });
+    expect(historyReducer(levelled, { type: 'undo' }).present).toStrictEqual(withExposure(0.5));
+  });
+
   it('undoes and redoes discrete changes in order', () => {
     const edited = run(
       { type: 'apply', recipe: withExposure(1) },

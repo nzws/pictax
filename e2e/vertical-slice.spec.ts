@@ -260,4 +260,34 @@ test('editor guides straightening with a grid', async ({ page }) => {
   await page.keyboard.press('g');
   await expect(toggle).toHaveAttribute('aria-pressed', 'false');
   await expect(fine).toHaveAttribute('data-shown', 'false');
+
+  const auto = page.getByRole('button', { name: '自動' });
+  await expect(auto).toContainText('(L)');
+  await expect(straighten).toHaveAttribute('aria-valuenow', '2.5');
+  await page.keyboard.press('l');
+  await expect(auto).toHaveAttribute('aria-busy', 'true');
+  await page.screenshot({ path: `${SHOTS}/21-auto-straighten-busy.png` });
+  await expect(auto).toHaveAttribute('aria-busy', 'false');
+  const levelled = await straighten.getAttribute('aria-valuenow');
+  expect(levelled).not.toBe('2.5');
+  await expect(fine).toHaveAttribute('data-shown', 'true');
+  await shot(page, '22-auto-straightened');
+  await expect(fine).toHaveAttribute('data-shown', 'false');
+  await page.keyboard.press('Meta+z');
+  await expect(straighten).toHaveAttribute('aria-valuenow', '2.5');
+});
+
+test('auto straighten reports a photo with no line to level by', async ({ page }) => {
+  await open(page);
+  await grid(page)
+    .getByRole('button', { name: /^DSC01003\./u })
+    .click();
+  await page.keyboard.press('e');
+  await page.getByRole('button', { name: '自動' }).click();
+  await expect(page.getByText('水平を検出できませんでした')).toBeVisible();
+  await expect(page.getByRole('slider', { name: '傾き補正' })).toHaveAttribute(
+    'aria-valuenow',
+    '0',
+  );
+  await shot(page, '23-auto-straighten-none');
 });
