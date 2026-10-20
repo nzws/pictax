@@ -32,6 +32,8 @@ export function EditorView({
   );
   const summary = photo.data?.summary;
   const [before, setBefore] = useState(false);
+  const [gridPinned, setGridPinned] = useState(false);
+  const [straightening, setStraightening] = useState(false);
   const source: Size = { width: summary?.width ?? 3, height: summary?.height ?? 2 };
   const { history } = editor;
 
@@ -40,6 +42,7 @@ export function EditorView({
     undo: () => editor.undo(),
     redo: () => editor.redo(),
     back: () => navigate(back),
+    grid: () => setGridPinned((pinned) => !pinned),
   });
 
   return (
@@ -62,6 +65,16 @@ export function EditorView({
           </span>
           <Button
             tone="quiet"
+            icon="grid"
+            aria-pressed={gridPinned}
+            shortcut={SHORTCUTS.editor.keys.grid}
+            className="aria-pressed:text-ink aria-pressed:bg-white/10"
+            onClick={() => setGridPinned((pinned) => !pinned)}
+          >
+            グリッド
+          </Button>
+          <Button
+            tone="quiet"
             icon="undo"
             aria-label="取り消す"
             shortcut={SHORTCUTS.editor.keys.undo}
@@ -82,12 +95,13 @@ export function EditorView({
             url={previewPath === null ? null : backend.fileUrl(previewPath)}
             recipe={editor.recipe}
             showOriginal={before}
+            guide={straightening || gridPinned ? 'fine' : null}
             onCropPreview={(crop) => editor.preview({ ...editor.recipe, crop })}
             onCropCommit={() => editor.commit()}
           />
         </div>
       </section>
-      <EditPanel editor={editor} source={source} />
+      <EditPanel editor={editor} source={source} onStraightening={setStraightening} />
     </div>
   );
 }

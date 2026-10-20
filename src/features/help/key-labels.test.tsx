@@ -58,6 +58,7 @@ describe('controls with a keyboard shortcut', () => {
     expectKeyLabel(await screen.findByRole('button', { name: '戻る' }), '戻る', editor.back);
     expectKeyLabel(screen.getByRole('button', { name: '取り消す' }), '取り消す', editor.undo);
     expectKeyLabel(screen.getByRole('button', { name: 'やり直す' }), 'やり直す', editor.redo);
+    expectKeyLabel(screen.getByRole('button', { name: 'グリッド' }), 'グリッド', editor.grid);
     expectEveryShortcutVisible();
   });
 

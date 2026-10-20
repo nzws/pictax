@@ -89,9 +89,12 @@ function PanelSection({
 export function EditPanel({
   editor,
   source,
+  onStraightening,
 }: {
   editor: RecipeEditor;
   source: Size;
+  /** The straighten slider is being dragged or adjusted from the keyboard. */
+  onStraightening: (active: boolean) => void;
 }): React.JSX.Element {
   const { recipe } = editor;
   const setAdjustment = (key: keyof Adjustments, value: number, record: boolean): void => {
@@ -141,6 +144,7 @@ export function EditPanel({
           onChange={(value) => editor.preview({ ...recipe, straightenDeg: snap(value, 0.1) })}
           onCommit={() => editor.commit()}
           onReset={() => editor.apply({ ...recipe, straightenDeg: 0 })}
+          onActiveChange={onStraightening}
         />
       </PanelSection>
       <PanelSection title="調整">

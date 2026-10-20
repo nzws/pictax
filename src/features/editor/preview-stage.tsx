@@ -8,6 +8,7 @@ import { lockedRatio, orientedSize } from '../../lib/geometry';
 import type { Size } from '../../lib/geometry';
 import { CropOverlay } from './crop-overlay';
 import { paintPreview } from './draw-preview';
+import type { GuideKind } from './guide-lines';
 import { useProxyImage } from './use-proxy-image';
 import type { ProxyImage } from './use-proxy-image';
 
@@ -18,6 +19,8 @@ interface PreviewStageProps {
   recipe: EditRecipe;
   /** Before/After: show the photo without colour adjustments. */
   showOriginal: boolean;
+  /** Guide lines over the crop, or none. */
+  guide: GuideKind | null;
   onCropPreview: (crop: CropRect) => void;
   onCropCommit: () => void;
 }
@@ -58,6 +61,7 @@ export function PreviewStage({
   url,
   recipe,
   showOriginal,
+  guide,
   onCropPreview,
   onCropCommit,
 }: PreviewStageProps): React.JSX.Element {
@@ -128,6 +132,7 @@ export function PreviewStage({
             crop={recipe.crop}
             frame={frame}
             ratio={lockedRatio(recipe.aspect, frame)}
+            guide={guide}
             onPreview={onCropPreview}
             onCommit={onCropCommit}
           />

@@ -5,6 +5,8 @@ import type { KeyboardEvent, PointerEvent } from 'react';
 import type { CropRect } from '../../bindings/CropRect';
 import { CROP_HANDLES, moveCrop, resizeCrop } from '../../lib/geometry';
 import type { CropHandle, Size } from '../../lib/geometry';
+import { guideLines } from './guide-lines';
+import type { GuideKind } from './guide-lines';
 
 const HANDLE_POSITION: Record<CropHandle, string> = {
   nw: 'top-0 left-0 -translate-x-1/2 -translate-y-1/2 cursor-nwse-resize',
@@ -47,8 +49,63 @@ interface CropOverlayProps {
   crop: CropRect;
   frame: Size;
   ratio: number | null;
+  /** Guides the editor asks for; moving or resizing the crop shows thirds instead. */
+  guide: GuideKind | null;
   onPreview: (crop: CropRect) => void;
   onCommit: () => void;
+}
+
+/**
+ * One kind of guide over the crop, faded in and out. Each line is a light stroke over a wider
+ * dark one so it reads on bright sky and dark ground alike, and stays one pixel wide however
+ * the crop is stretched.
+ */
+const GUIDE_TONES: Record<GuideKind, readonly { stroke: string; width: number }[]> = {
+  fine: [
+    { stroke: 'rgb(0 0 0 / 0.22)', width: 2 },
+    { stroke: 'rgb(255 255 255 / 0.45)', width: 1 },
+  ],
+  thirds: [
+    { stroke: 'rgb(0 0 0 / 0.28)', width: 2 },
+    { stroke: 'rgb(255 255 255 / 0.7)', width: 1 },
+  ],
+};
+
+function GuideLayer({
+  kind,
+  aspect,
+  shown,
+}: {
+  kind: GuideKind;
+  aspect: number;
+  shown: boolean;
+}): React.JSX.Element {
+  const { xs, ys } = guideLines(kind, aspect);
+  const lines = [
+    ...xs.map((x) => ({ key: `x${x}`, x1: x * 100, y1: 0, x2: x * 100, y2: 100 })),
+    ...ys.map((y) => ({ key: `y${y}`, x1: 0, y1: y * 100, x2: 100, y2: y * 100 })),
+  ];
+  return (
+    <svg
+      aria-hidden="true"
+      data-guide={kind}
+      data-shown={shown}
+      viewBox="0 0 100 100"
+      preserveAspectRatio="none"
+      className={clsx(
+        'pointer-events-none absolute inset-0 size-full transition-opacity ease-(--ease-out)',
+        shown ? 'opacity-100 duration-100' : 'opacity-0 duration-200',
+      )}
+    >
+      {GUIDE_TONES[kind].map((tone) => (
+        <g key={tone.width} stroke={tone.stroke} strokeWidth={tone.width}>
+          {lines.map(({ key, ...line }) => (
+            <line key={key} {...line} vectorEffect="non-scaling-stroke" />
+          ))}
+        </g>
+      ))}
+    </svg>
+  );
 }
 
 /** Crop frame over the preview: drag inside to move, drag a handle to resize (ratio-locked). */
@@ -56,12 +113,15 @@ export function CropOverlay({
   crop,
   frame,
   ratio,
+  guide,
   onPreview,
   onCommit,
 }: CropOverlayProps): React.JSX.Element {
   const rootRef = useRef<HTMLDivElement>(null);
   const drag = useRef<Drag | null>(null);
   const [dragging, setDragging] = useState(false);
+  const shown = dragging ? 'thirds' : guide;
+  const aspect = (crop.width * frame.width) / (crop.height * frame.height);
 
   const begin = (handle: Drag['handle'], event: PointerEvent<HTMLElement>): void => {
     if (event.button !== 0 || drag.current !== null) {
@@ -126,18 +186,8 @@ export function CropOverlay({
           height: `${crop.height * 100}%`,
         }}
       >
-        <div
-          aria-hidden="true"
-          className={clsx(
-            'pointer-events-none absolute inset-0 transition-opacity duration-150',
-            dragging ? 'opacity-100' : 'opacity-0',
-          )}
-        >
-          <span className="absolute inset-y-0 left-1/3 w-px bg-white/40" />
-          <span className="absolute inset-y-0 left-2/3 w-px bg-white/40" />
-          <span className="absolute inset-x-0 top-1/3 h-px bg-white/40" />
-          <span className="absolute inset-x-0 top-2/3 h-px bg-white/40" />
-        </div>
+        <GuideLayer kind="fine" aspect={aspect} shown={shown === 'fine'} />
+        <GuideLayer kind="thirds" aspect={aspect} shown={shown === 'thirds'} />
         <button
           type="button"
           aria-label="切り抜き範囲（ドラッグまたは矢印キーで移動）"

@@ -114,6 +114,7 @@ function HoldKeys({ onKey }: { onKey: (entry: string) => void }): React.JSX.Elem
     undo: record('undo'),
     redo: record('redo'),
     back: record('back'),
+    grid: record('grid'),
   });
   return <p>編集</p>;
 }

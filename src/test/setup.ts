@@ -51,3 +51,12 @@ Element.prototype.scrollIntoView = function scrollIntoView(): void {
 Element.prototype.scrollTo = function scrollTo(): void {
   // No layout to scroll.
 };
+Element.prototype.setPointerCapture = function setPointerCapture(): void {
+  // Pointer events in tests are dispatched straight at their target.
+};
+Element.prototype.releasePointerCapture = function releasePointerCapture(): void {
+  // Nothing was captured.
+};
+Element.prototype.hasPointerCapture = function hasPointerCapture(): boolean {
+  return false;
+};
