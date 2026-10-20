@@ -108,3 +108,6 @@ pub fn run() -> Result<(), tauri::Error> {
         ])
         .run(tauri::generate_context!())
 }
+
+#[cfg(test)]
+mod vertical_slice_tests;
