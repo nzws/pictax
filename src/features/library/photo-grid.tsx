@@ -4,6 +4,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from '
 import type { MouseEvent, ReactNode } from 'react';
 
 import { HOTKEY_TARGET } from '../../app/key-events';
+import type { ScrollAnchor } from '../../app/store';
 import { useElementSize } from '../../app/use-element-size';
 import type { GroupId } from '../../bindings/GroupId';
 import type { PhotoId } from '../../bindings/PhotoId';
@@ -14,6 +15,7 @@ import type { Selection } from '../../lib/selection';
 import { select } from '../../lib/selection';
 import { Icon } from '../../ui/icon';
 import { PhotoImage } from '../../ui/photo-image';
+import { anchorAt, useListRestore } from './use-list-restore';
 
 const GAP = 6;
 const HEADER_HEIGHT = 46;
@@ -34,8 +36,12 @@ interface PhotoGridProps {
   renderHeaderActions?: (groupId: GroupId | null) => ReactNode;
   /** Reports the layout so arrow keys can move by rows. */
   onLayout: (layout: GridLayout) => void;
-  /** Where this list's scroll offset is remembered, so returning to it lands in the same place. */
-  scrollMemory: { offsets: Map<string, number>; key: string };
+  /** Where the user left this list, and where to record where it is now. */
+  restore: {
+    anchor: ScrollAnchor | undefined;
+    remember: (anchor: ScrollAnchor) => void;
+    focus: PhotoId | null;
+  };
 }
 
 function Stars({ rating }: { rating: number }): React.JSX.Element | null {
@@ -161,7 +167,7 @@ export function PhotoGrid({
   cellSize,
   renderHeaderActions,
   onLayout,
-  scrollMemory,
+  restore,
 }: PhotoGridProps): React.JSX.Element {
   const scrollRef = useRef<HTMLDivElement>(null);
   const { width } = useElementSize(scrollRef);
@@ -178,6 +184,11 @@ export function PhotoGrid({
     onLayout(layout);
   }, [layout, onLayout]);
 
+  const layoutRef = useRef(layout);
+  useLayoutEffect(() => {
+    layoutRef.current = layout;
+  });
+
   const virtualizer = useVirtualizer({
     count: layout.rows.length,
     getScrollElement: () => scrollRef.current,
@@ -186,36 +197,29 @@ export function PhotoGrid({
     paddingStart: PADDING - (layout.rows[0]?.kind === 'header' ? 8 : 0),
     paddingEnd: 72,
     getItemKey: (index) => layout.rows[index]?.key ?? index,
-    initialOffset: () => scrollMemory.offsets.get(scrollMemory.key) ?? 0,
     onChange: (instance) => {
-      scrollMemory.offsets.set(scrollMemory.key, instance.scrollOffset ?? 0);
+      const anchor = anchorAt(layoutRef.current, instance);
+      if (anchor !== null) {
+        restore.remember(anchor);
+      }
     },
   });
-
-  // Coming back from compare or the editor: hand keyboard focus back to the photo that was
-  // focused, so culling continues without a click. The cell appears only after the photos load
-  // and the virtualizer renders the restored scroll range, so retry after every render until it
-  // exists; once focused this does nothing.
-  const pendingFocus = useRef(selection.focus);
-  useEffect(() => {
-    const id = pendingFocus.current;
-    if (id === null) {
-      return;
-    }
-    const cell = scrollRef.current?.querySelector<HTMLElement>(`[data-photo-id="${id}"]`);
-    if (cell !== null && cell !== undefined) {
-      pendingFocus.current = null;
-      cell.focus({ preventScroll: true });
-    }
-  });
+  useListRestore(restore, { layout, virtualizer, scrollRef, focus: selection.focus });
 
   useEffect(() => {
     virtualizer.measure();
   }, [virtualizer, size, layout]);
 
+  // Keep the focused photo in view as it moves, but not for the focus a list is restored with:
+  // that would override the remembered scroll position with wherever the selection sits.
   const { focus } = selection;
   const focusRow = focus === null ? undefined : layout.place.get(focus)?.row;
+  const restoredFocus = useRef<PhotoId | null | undefined>(restore.focus);
   useEffect(() => {
+    if (focus === restoredFocus.current) {
+      return;
+    }
+    restoredFocus.current = undefined;
     if (focusRow === undefined || focus === null) {
       return;
     }

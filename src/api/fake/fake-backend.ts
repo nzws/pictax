@@ -20,6 +20,8 @@ export interface FakeBackendOptions {
   jobStepMs?: number;
   /** How long an image analysis such as `suggest_straighten` takes. */
   analysisMs?: number;
+  /** How long `list_photos` takes; 0 resolves on the next tick like other commands. */
+  listPhotosMs?: number;
   /**
    * `demo` seeds a trip library; `worst` the worst realistic data (long names, missing EXIF,
    * over-limit drafts, jobs in every state, 1,300+ photos); `empty` is a first launch.
@@ -202,15 +204,22 @@ export function createFakeBackend(options: FakeBackendOptions = {}): Backend {
     },
   };
 
+  /** Commands that take real time in the app; everything else resolves on the next tick. */
+  const delays: Partial<Record<CommandName, number>> = {
+    suggest_straighten: options.analysisMs ?? 250,
+    list_photos: options.listPhotosMs ?? 0,
+  };
+
   return {
     invoke: async (command, ...args) => {
       // Commands resolve on a later tick, like IPC; an image analysis takes as long as a real one.
-      if (command === 'suggest_straighten') {
-        const analysed = Promise.withResolvers<null>();
+      const delay = delays[command] ?? 0;
+      if (delay > 0) {
+        const waited = Promise.withResolvers<null>();
         setTimeout(() => {
-          analysed.resolve(null);
-        }, options.analysisMs ?? 250);
-        await analysed.promise;
+          waited.resolve(null);
+        }, delay);
+        await waited.promise;
       } else {
         await Promise.resolve();
       }

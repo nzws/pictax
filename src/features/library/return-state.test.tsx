@@ -36,3 +36,19 @@ describe('returning to the library', () => {
     expect(opened).toHaveFocus();
   });
 });
+
+describe('focus restoration', () => {
+  it('leaves focus alone once the user picked another control while photos load', async () => {
+    const { user } = await renderApp({ listPhotosMs: 300 });
+    await user.click(photo('すべての写真の写真', 'DSC01004'));
+    await user.keyboard('e');
+    await screen.findByRole('slider', { name: '傾き補正' });
+
+    await user.keyboard('{Escape}');
+    const size = await screen.findByRole('button', { name: 'サムネイル大' });
+    size.focus();
+    await screen.findByRole('button', { name: /^DSC01004\./u }, { timeout: 2000 });
+
+    expect(size).toHaveFocus();
+  });
+});

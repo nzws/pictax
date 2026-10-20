@@ -78,13 +78,47 @@ export function scopeKey(scope: Scope): string {
 }
 
 /**
+ * The first photo of the topmost mostly-visible row, and how far past that row's top the list
+ * was scrolled as a fraction of the row's height, so the position survives a size change.
+ */
+export interface ScrollAnchor {
+  photoId: PhotoId;
+  rowFraction: number;
+}
+
+/**
  * What each library list looked like when the user left it, so coming back restores it. Scroll
- * offsets change on every scroll frame and only the grid reads them, so they live in a mutable
+ * anchors change on every scroll frame and only the grid reads them, so they live in a mutable
  * map that does not notify subscribers; selections go through `set` like any state.
  */
 export interface ListMemory {
-  readonly scroll: Map<string, number>;
+  readonly anchors: Map<string, ScrollAnchor>;
   selections: Readonly<Record<string, Selection>>;
+}
+
+export type ThumbnailSize = 's' | 'm' | 'l';
+
+/** Keys of the lists that still exist, so memories of deleted groups or folders are dropped. */
+function liveScopeKeys(lists: Lists): Set<string> {
+  return new Set([
+    scopeKey({ kind: 'all' }),
+    scopeKey({ kind: 'picked' }),
+    ...lists.roots.map((root) => scopeKey({ kind: 'root', rootId: root.id })),
+    ...lists.days.map((day) => scopeKey({ kind: 'day', day: day.day })),
+    ...lists.groups.map((group) => scopeKey({ kind: 'group', groupId: group.id })),
+  ]);
+}
+
+function forgetDeletedLists(memory: ListMemory, live: ReadonlySet<string>): ListMemory {
+  for (const key of memory.anchors.keys()) {
+    if (!live.has(key)) {
+      memory.anchors.delete(key);
+    }
+  }
+  const selections = Object.fromEntries(
+    Object.entries(memory.selections).filter(([key]) => live.has(key)),
+  );
+  return { anchors: memory.anchors, selections };
 }
 
 export interface AppState extends Lists {
@@ -92,6 +126,8 @@ export interface AppState extends Lists {
   scope: Scope;
   selection: Selection;
   listMemory: ListMemory;
+  thumbnailSize: ThumbnailSize;
+  setThumbnailSize: (size: ThumbnailSize) => void;
   imports: Readonly<Record<number, ImportProgress>>;
   settingsOpen: boolean;
   queueOpen: boolean;
@@ -113,7 +149,11 @@ export function createAppStore(): AppStore {
     route: { kind: 'library' },
     scope: { kind: 'all' },
     selection: EMPTY_SELECTION,
-    listMemory: { scroll: new Map(), selections: {} },
+    listMemory: { anchors: new Map(), selections: {} },
+    thumbnailSize: 'm',
+    setThumbnailSize: (thumbnailSize) => {
+      set({ thumbnailSize });
+    },
     imports: {},
     settingsOpen: false,
     queueOpen: false,
@@ -136,7 +176,7 @@ export function createAppStore(): AppStore {
           scope,
           selection: selections[scopeKey(scope)] ?? EMPTY_SELECTION,
           route: { kind: 'library' },
-          listMemory: { scroll: state.listMemory.scroll, selections },
+          listMemory: { anchors: state.listMemory.anchors, selections },
         };
       });
     },
@@ -144,7 +184,13 @@ export function createAppStore(): AppStore {
       set({ selection });
     },
     setLists: (lists) => {
-      set(lists);
+      set((state) => {
+        const next = { ...state, ...lists };
+        return {
+          ...lists,
+          listMemory: forgetDeletedLists(state.listMemory, liveScopeKeys(next)),
+        };
+      });
     },
     recordImport: (progress) => {
       set((state) => ({ imports: { ...state.imports, [progress.rootId]: progress } }));

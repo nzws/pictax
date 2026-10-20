@@ -103,12 +103,13 @@ export function LibraryView(): React.JSX.Element {
   const selection = useApp((state) => state.selection);
   const setSelection = useApp((state) => state.setSelection);
   const navigate = useApp((state) => state.navigate);
-  const scrollOffsets = useApp((state) => state.listMemory.scroll);
+  const anchors = useApp((state) => state.listMemory.anchors);
+  const cellSize = useApp((state) => state.thumbnailSize);
+  const setCellSize = useApp((state) => state.setThumbnailSize);
   const actions = usePhotoActions();
   const createDraft = useCreateDraft();
   const { photos, loading } = usePhotos(scope);
   const { sections, recommended } = useSections(scope);
-  const [cellSize, setCellSize] = useState<CellSize>('m');
   const [layout, setLayout] = useState<GridLayout | null>(null);
   const [renaming, setRenaming] = useState<GroupSummary | null>(null);
   const byId = useMemo(() => new Map(photos.map((photo) => [photo.id, photo])), [photos]);
@@ -204,7 +205,13 @@ export function LibraryView(): React.JSX.Element {
           ) : (
             <PhotoGrid
               key={scopeKey(scope)}
-              scrollMemory={{ offsets: scrollOffsets, key: scopeKey(scope) }}
+              restore={{
+                anchor: anchors.get(scopeKey(scope)),
+                remember: (anchor) => {
+                  anchors.set(scopeKey(scope), anchor);
+                },
+                focus: selection.focus,
+              }}
               label={`${title}の写真`}
               photos={photos}
               sections={sections}
