@@ -125,7 +125,6 @@ export class FakePublishing {
   #changed(job: JobSummary): JobSummary {
     job.updatedAt = now();
     this.#store.emit({ type: 'jobChanged', job });
-    this.#store.emit({ type: 'draftsChanged' });
     this.#schedule();
     return structuredClone(job);
   }

@@ -47,6 +47,21 @@ describe('composer', () => {
     expect(screen.getByRole('button', { name: '投稿キューへ' })).toBeEnabled();
   });
 
+  it('locks while its job is active and unlocks when the job is cancelled', async () => {
+    const app = await renderApp();
+    await openComposerWithPickedPhotos(app);
+    await app.user.click(screen.getByRole('button', { name: '投稿キューへ' }));
+    await screen.findByRole('button', { name: /^投稿キューで確認/u }, { timeout: 3000 });
+    expect(screen.getByRole('textbox', { name: 'キャプション' })).toBeDisabled();
+
+    const queue = screen.getByRole('region', { name: '投稿キュー' });
+    await app.user.click(within(queue).getByRole('button', { name: '取り消す' }));
+
+    const enqueue = await screen.findByRole('button', { name: '投稿キューへ' }, { timeout: 3000 });
+    expect(enqueue).toBeEnabled();
+    expect(screen.getByRole('textbox', { name: 'キャプション' })).toBeEnabled();
+  });
+
   it('shows the picked photos in order with the first as the cover', async () => {
     const app = await renderApp();
     await openComposerWithPickedPhotos(app);

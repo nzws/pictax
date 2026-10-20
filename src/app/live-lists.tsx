@@ -14,9 +14,11 @@ export function LiveLists(): null {
   ]);
   const days = useBackendQuery('days', () => backend.invoke('list_days'), ['photosChanged']);
   const groups = useBackendQuery('groups', () => backend.invoke('list_groups'), ['groupsChanged']);
+  // A draft's `activeJobId` derives from its jobs, so a job change can change the draft.
   const drafts = useBackendQuery('drafts', () => backend.invoke('list_drafts'), [
     'draftsChanged',
     'photosChanged',
+    'jobChanged',
   ]);
   const jobs = useBackendQuery('jobs', () => backend.invoke('list_jobs'), ['jobChanged']);
 
