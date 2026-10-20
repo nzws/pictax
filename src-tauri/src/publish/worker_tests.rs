@@ -1,3 +1,4 @@
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
 use super::*;
@@ -9,12 +10,27 @@ use crate::publish::publisher::{ApiErrorKind, MockPublisher};
 use crate::publish::stage::MockStager;
 use crate::publish::testing::{FakeRenderer, Fault, FaultyPublisher, FaultyStager, Op, StageFault};
 
+/// Like the live wiring: the Instagram side needs a signed-in account.
 #[derive(Debug)]
-struct Fixed(Backend);
+struct TestBackends {
+    stager: Arc<dyn Stager>,
+    publisher: Arc<dyn Publisher>,
+    signed_in: Arc<AtomicBool>,
+}
 
-impl Backends for Fixed {
-    fn get(&self, _kind: PublisherKind) -> AppResult<Backend> {
-        Ok(self.0.clone())
+impl Backends for TestBackends {
+    fn stager(&self, _kind: PublisherKind) -> AppResult<Arc<dyn Stager>> {
+        Ok(Arc::clone(&self.stager))
+    }
+
+    fn publisher(&self, _kind: PublisherKind) -> AppResult<Arc<dyn Publisher>> {
+        if self.signed_in.load(Ordering::SeqCst) {
+            Ok(Arc::clone(&self.publisher))
+        } else {
+            Err(AppError::Invalid(
+                "connect Instagram in Settings first".into(),
+            ))
+        }
     }
 }
 
@@ -25,6 +41,7 @@ struct World {
     events: Arc<RecordingSink>,
     publisher: Arc<FaultyPublisher>,
     stager: Arc<FaultyStager>,
+    signed_in: Arc<AtomicBool>,
     dir: tempfile::TempDir,
 }
 
@@ -72,6 +89,7 @@ impl World {
                 dir.path().join("staging"),
                 latency,
             ))),
+            signed_in: Arc::new(AtomicBool::new(true)),
             dir,
         }
     }
@@ -92,7 +110,11 @@ impl World {
             events,
             self.dir.path().join("renders"),
             renderer,
-            Arc::new(Fixed(Backend { stager, publisher })),
+            Arc::new(TestBackends {
+                stager,
+                publisher,
+                signed_in: Arc::clone(&self.signed_in),
+            }),
             Arc::clone(&wake),
             WorkerConfig {
                 poll_interval: Duration::from_millis(1),
@@ -159,6 +181,19 @@ impl World {
 
     fn wait_for(&self, id: JobId, state: JobState) -> JobRow {
         self.wait_until(id, state.as_str(), |job| job.state == state)
+    }
+
+    /// Keeps waking the worker, as its periodic tick would, until every upload is gone.
+    fn sweep_until_clean(&self, process: &Process) {
+        let start = Instant::now();
+        while !self.stager.live_keys().is_empty() {
+            assert!(
+                start.elapsed() < PATIENCE,
+                "staged uploads were never deleted"
+            );
+            process.wake.notify_one();
+            std::thread::sleep(Duration::from_millis(5));
+        }
     }
 
     fn wait_for_cleanup(&self) {
@@ -654,4 +689,32 @@ fn retry_recreates_a_carousel_item_instagram_no_longer_has() {
         },
         4,
     );
+}
+
+#[test]
+fn a_failed_delete_is_retried_by_a_later_sweep() {
+    let world = World::new();
+    let process = world.start(&renderer());
+    let id = world.enqueue(2);
+    process.wake.notify_one();
+    world.wait_for(id, JobState::AwaitingApproval);
+    world.stager.fail_deletes(2);
+
+    world.act(&process, id, JobEvent::Cancel).unwrap();
+    world.sweep_until_clean(&process);
+    assert_eq!(staged(&world.job(id)), 0);
+}
+
+#[test]
+fn signing_out_does_not_stop_cleanup() {
+    let world = World::new();
+    let process = world.start(&renderer());
+    let id = world.enqueue(2);
+    process.wake.notify_one();
+    world.wait_for(id, JobState::AwaitingApproval);
+    world.signed_in.store(false, Ordering::SeqCst);
+
+    world.act(&process, id, JobEvent::Cancel).unwrap();
+    world.sweep_until_clean(&process);
+    assert_eq!(staged(&world.job(id)), 0);
 }
