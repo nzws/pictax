@@ -1,1 +1,120 @@
 @import 'tailwindcss';
+
+/*
+ * pictax: a darkroom table for one photographer. Chrome stays neutral grey so colour is judged
+ * against an untinted surround; the single warm accent is the safelight amber of a pick.
+ */
+@theme {
+  --color-surround: #2a2a2c;
+  --color-chrome: #1e1e20;
+  --color-well: #18181a;
+  --color-raised: #323235;
+  --color-hover: #3a3a3e;
+  --color-line: rgb(255 255 255 / 0.07);
+  --color-line-strong: rgb(255 255 255 / 0.13);
+  --color-ink: #ececee;
+  --color-ink-2: #a5a5ab;
+  --color-ink-3: #6f6f75;
+  --color-accent: #e8b04a;
+  --color-accent-ink: #1f1608;
+  --color-accent-soft: rgb(232 176 74 / 0.16);
+  --color-reject: #d0675c;
+  --color-ok: #86c596;
+
+  --font-sans:
+    -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN',
+    system-ui, sans-serif;
+
+  --text-2xs: 0.6875rem;
+  --text-2xs--line-height: 1rem;
+
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+@layer base {
+  :root {
+    color-scheme: dark;
+    font-size: 13px;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    margin: 0;
+    overflow: hidden;
+    background: var(--color-chrome);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    line-height: 1.45;
+    -webkit-font-smoothing: antialiased;
+    user-select: none;
+    -webkit-user-select: none;
+    cursor: default;
+  }
+
+  input,
+  textarea {
+    user-select: text;
+    -webkit-user-select: text;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 1px;
+  }
+
+  ::selection {
+    background: var(--color-accent-soft);
+  }
+
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: rgb(255 255 255 / 0.12);
+    background-clip: padding-box;
+    border: 3px solid transparent;
+    border-radius: 999px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+}
+
+@utility tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Press feedback; pair with a transition that includes transform. */
+@utility press {
+  &:active:not(:disabled) {
+    transform: scale(0.97);
+  }
+}
+
+/* Reduced motion keeps fades but drops movement; components pair motion-safe/motion-reduce. */
+@media (prefers-reduced-motion: reduce) {
+  * {
+    scroll-behavior: auto !important;
+  }
+
+  .press:active:not(:disabled) {
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .material {
+    background: var(--color-chrome) !important;
+    backdrop-filter: none !important;
+  }
+}
