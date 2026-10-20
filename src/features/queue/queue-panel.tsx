@@ -163,6 +163,11 @@ function JobRow({ job }: { job: JobSummary }): React.JSX.Element {
               href={job.permalink}
               target="_blank"
               rel="noreferrer"
+              onClick={(event) => {
+                // The app window cannot navigate away; the post opens in the system browser.
+                event.preventDefault();
+                void attempt(backend.openExternal(event.currentTarget.href));
+              }}
               className="text-2xs text-accent inline-flex h-6 items-center gap-1 rounded-md px-1.5 hover:bg-white/6"
             >
               <Icon name="external" size={13} />

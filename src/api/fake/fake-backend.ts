@@ -1,11 +1,10 @@
 import type { DraftId } from '../../bindings/DraftId';
-import type { InstagramStatus } from '../../bindings/InstagramStatus';
 import type { JobSummary } from '../../bindings/JobSummary';
-import type { SecretKind } from '../../bindings/SecretKind';
 import type { Settings } from '../../bindings/Settings';
 import type { Backend, CommandArgs, CommandName, CommandResult } from '../backend';
 import { toBackendError } from '../backend-error';
 import { FakeGroups } from './fake-groups';
+import { FakeInstagram } from './fake-instagram';
 import { PICKED_ROOT_PATH, SEED_ROOT_PATH } from './fake-library';
 import { FakePhotos } from './fake-photos';
 import { FakePublishing } from './fake-publishing';
@@ -124,8 +123,7 @@ export function createFakeBackend(options: FakeBackendOptions = {}): Backend {
   });
   const groups = new FakeGroups(store);
   let settings = DEFAULT_SETTINGS;
-  const secrets = new Set<SecretKind>();
-  const disconnected: InstagramStatus = { connected: false, username: null, expiresAt: null };
+  const instagram = new FakeInstagram();
   const publishing = new FakePublishing(store, {
     stepMs: options.jobStepMs ?? 550,
     publisher: () => settings.publisher,
@@ -179,20 +177,12 @@ export function createFakeBackend(options: FakeBackendOptions = {}): Backend {
     cancel_job: ({ jobId }) => publishing.cancel(jobId),
     retry_job: ({ jobId }) => publishing.retry(jobId),
     resolve_review: ({ jobId, resolution }) => publishing.resolveReview(jobId, resolution),
-    instagram_auth_url: () =>
-      `https://www.instagram.com/oauth/authorize?client_id=${settings.instagram.appId}`,
-    instagram_complete_auth: () => fail('invalid', 'デモ環境では Instagram に接続できません'),
-    instagram_status: () => disconnected,
-    instagram_logout: () => disconnected,
-    set_secret: ({ kind, value }) => {
-      if (value === '') {
-        secrets.delete(kind);
-      } else {
-        secrets.add(kind);
-      }
-      return null;
-    },
-    has_secret: ({ kind }) => secrets.has(kind),
+    instagram_auth_url: () => instagram.authUrl(settings.instagram),
+    instagram_complete_auth: ({ redirectedUrl }) => instagram.completeAuth(redirectedUrl),
+    instagram_status: () => instagram.status(),
+    instagram_logout: () => instagram.logout(),
+    set_secret: ({ kind, value }) => instagram.setSecret(kind, value),
+    has_secret: ({ kind }) => instagram.hasSecret(kind),
     get_settings: () => settings,
     update_settings: ({ settings: next }) => {
       if (!validSettings(next)) {
@@ -223,6 +213,10 @@ export function createFakeBackend(options: FakeBackendOptions = {}): Backend {
       await Promise.resolve();
       picks += 1;
       return picks === 1 ? PICKED_ROOT_PATH : `${PICKED_ROOT_PATH} ${picks}`;
+    },
+    openExternal: async (url) => {
+      await Promise.resolve();
+      globalThis.open(url, '_blank', 'noopener,noreferrer');
     },
   };
 }

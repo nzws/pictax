@@ -6,11 +6,14 @@ import { attempt, useBackend } from '../../app/backend-context';
 import { useApp } from '../../app/store';
 import { useBackendQuery } from '../../app/use-backend-query';
 import type { PublisherKind } from '../../bindings/PublisherKind';
+import type { SecretKind } from '../../bindings/SecretKind';
 import type { Settings } from '../../bindings/Settings';
 import { Button } from '../../ui/button';
 import { Segmented } from '../../ui/segmented';
 import { Sheet } from '../../ui/sheet';
-import { Field, NotConnected, NumberField, Row, SettingsGroup, TextField } from './settings-fields';
+import { InstagramAccount } from './instagram-account';
+import { Field, NumberField, Row, SecretField, SettingsGroup, TextField } from './settings-fields';
+import { useSecrets } from './use-secrets';
 
 const FORM_ID = 'settings-form';
 
@@ -79,19 +82,35 @@ function SettingsForm({
 }): React.JSX.Element {
   const backend = useBackend();
   const [draft, setDraft] = useState(initial);
+  const secrets = useSecrets();
   const set = <K extends keyof Settings>(key: K, value: Settings[K]): void => {
     setDraft((current) => ({ ...current, [key]: value }));
   };
   const staging = (patch: Partial<Settings['staging']>): void => {
     set('staging', { ...draft.staging, ...patch });
   };
-  const save = async (): Promise<void> => {
+  /** Stores the settings and any typed secrets, keeping the dialog open. */
+  const persist = async (): Promise<boolean> => {
     const saved = await attempt(backend.invoke('update_settings', { settings: draft }));
-    if (saved !== undefined) {
+    return saved !== undefined && (await secrets.persist());
+  };
+  const save = async (): Promise<void> => {
+    if (await persist()) {
       toast.success('設定を保存しました');
       onSaved();
     }
   };
+  const secretField = (kind: SecretKind, label: string): React.JSX.Element => (
+    <SecretField
+      label={label}
+      value={secrets.typed[kind]}
+      stored={secrets.stored[kind]}
+      onChange={(value) => secrets.type(kind, value)}
+      onRemove={() => {
+        void secrets.remove(kind, label);
+      }}
+    />
+  );
   return (
     <form
       id={FORM_ID}
@@ -176,11 +195,11 @@ function SettingsForm({
           placeholder="https://media.example.com"
           onChange={(publicBaseUrl) => staging({ publicBaseUrl })}
         />
-        <NotConnected label="シークレットキー" />
+        {secretField('stagingSecretAccessKey', 'シークレットアクセスキー')}
       </SettingsGroup>
       <SettingsGroup
         title="Instagram"
-        note="アプリの識別子です。ログインとトークンの管理はアカウント接続に対応したあとここに表示されます。"
+        note="Meta for Developers で作成したアプリの情報です。アプリシークレットとアクセストークンはキーチェーンに保存します。"
       >
         <TextField
           label="アプリ ID"
@@ -194,7 +213,8 @@ function SettingsForm({
           placeholder="https://localhost/callback"
           onChange={(redirectUri) => set('instagram', { ...draft.instagram, redirectUri })}
         />
-        <NotConnected label="アカウント" />
+        {secretField('instagramClientSecret', 'アプリシークレット')}
+        <InstagramAccount prepare={persist} />
       </SettingsGroup>
     </form>
   );

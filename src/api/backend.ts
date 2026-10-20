@@ -82,4 +82,6 @@ export interface Backend {
   /** Turns an absolute cache path into a URL an `<img>` can load. */
   fileUrl: (path: string) => string;
   pickFolder: () => Promise<string | null>;
+  /** Opens a web page in the system browser, outside the app window. */
+  openExternal: (url: string) => Promise<void>;
 }

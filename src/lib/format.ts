@@ -15,6 +15,12 @@ const DATE_TIME_FORMAT = new Intl.DateTimeFormat('ja-JP', {
   second: '2-digit',
 });
 
+const DATE_FORMAT = new Intl.DateTimeFormat('ja-JP', {
+  year: 'numeric',
+  month: 'short',
+  day: 'numeric',
+});
+
 /** Shot times are camera-local wall clock without a zone; parse them as local time. */
 function parseLocal(value: string): Date {
   return new Date(value.length === 10 ? `${value}T00:00:00` : value);
@@ -31,6 +37,10 @@ export function formatTime(shotAt: string): string {
 
 export function formatDateTime(shotAt: string): string {
   return DATE_TIME_FORMAT.format(parseLocal(shotAt));
+}
+
+export function formatDate(value: string): string {
+  return DATE_FORMAT.format(parseLocal(value));
 }
 
 export function formatBytes(bytes: number): string {

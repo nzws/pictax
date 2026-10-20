@@ -1,7 +1,9 @@
 import { useId } from 'react';
 import type { ReactNode } from 'react';
 
-const INPUT =
+import { Button } from '../../ui/button';
+
+export const INPUT =
   'h-7 w-full rounded-md border border-line bg-well px-2.5 text-[12.5px] text-ink outline-none placeholder:text-ink-3 focus:border-accent';
 
 export function SettingsGroup({
@@ -127,11 +129,60 @@ export function TextField({
   );
 }
 
-/** A connection the backend does not offer yet, shown as a plain status, not a fake control. */
-export function NotConnected({ label }: { label: string }): React.JSX.Element {
+/** A small status label beside a control, such as 設定済み or 未接続. */
+export function StatusChip({ children }: { children: ReactNode }): React.JSX.Element {
   return (
-    <Row label={label}>
-      <span className="text-2xs text-ink-3 w-fit rounded bg-white/6 px-2 leading-5">未接続</span>
-    </Row>
+    <span className="text-2xs text-ink-2 w-fit shrink-0 rounded bg-white/6 px-2 leading-5">
+      {children}
+    </span>
+  );
+}
+
+/**
+ * A keychain secret. The stored value is never read back: the field starts empty, says whether
+ * a value is stored, and a typed value replaces it when the settings are saved.
+ */
+export function SecretField({
+  label,
+  value,
+  stored,
+  onChange,
+  onRemove,
+}: {
+  label: string;
+  value: string;
+  /** Whether the keychain holds a value; null while that is being checked. */
+  stored: boolean | null;
+  onChange: (value: string) => void;
+  onRemove: () => void;
+}): React.JSX.Element {
+  return (
+    <Field label={label}>
+      {(id) => (
+        <div className="flex items-center gap-2">
+          <input
+            id={id}
+            type="password"
+            autoComplete="off"
+            spellCheck={false}
+            value={value}
+            placeholder={stored === true ? '変更するときだけ入力' : ''}
+            onChange={(event) => onChange(event.target.value)}
+            className={INPUT}
+          />
+          {stored === null ? null : <StatusChip>{stored ? '設定済み' : '未設定'}</StatusChip>}
+          {stored === true ? (
+            <Button
+              size="sm"
+              tone="quiet"
+              icon="trash"
+              aria-label={`${label}を削除`}
+              title={`${label}を削除`}
+              onClick={onRemove}
+            />
+          ) : null}
+        </div>
+      )}
+    </Field>
   );
 }

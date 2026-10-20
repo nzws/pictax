@@ -1,6 +1,7 @@
 import { convertFileSrc, invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { open } from '@tauri-apps/plugin-dialog';
+import { openUrl } from '@tauri-apps/plugin-opener';
 
 import type { AppEvent } from '../bindings/AppEvent';
 import type { Backend, CommandArgs, CommandName, CommandResult } from './backend';
@@ -31,5 +32,8 @@ export const tauriBackend: Backend = {
   pickFolder: async () => {
     const picked = await open({ directory: true, multiple: false, title: '写真フォルダを選択' });
     return typeof picked === 'string' ? picked : null;
+  },
+  openExternal: async (url) => {
+    await openUrl(url);
   },
 };

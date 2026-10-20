@@ -60,10 +60,15 @@ describe('publish confirmation', () => {
 
     await screen.findByText('公開済み', { selector: 'span' }, { timeout: 3000 });
     expect(approvals()).toStrictEqual([['approve_publish', { jobId: job.id }]]);
-    expect(screen.getByRole('link', { name: 'Instagram で見る' })).toHaveAttribute(
+    const permalink = screen.getByRole('link', { name: 'Instagram で見る' });
+    expect(permalink).toHaveAttribute(
       'href',
       expect.stringMatching(/^https:\/\/www\.instagram\.com\/p\//u),
     );
+
+    const opened = vi.spyOn(app.backend, 'openExternal').mockResolvedValue();
+    await app.user.click(permalink);
+    expect(opened).toHaveBeenCalledWith(permalink.getAttribute('href'));
   });
 
   it('shows the frozen rendered images that will be posted', async () => {
