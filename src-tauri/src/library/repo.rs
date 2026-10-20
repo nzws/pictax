@@ -128,13 +128,12 @@ pub fn known_files(conn: &Connection, root: RootId) -> AppResult<HashMap<PathBuf
 }
 
 /// A new or changed file to (re)record. Unchanged metadata such as status, rating and group
-/// survive the upsert.
+/// survive the upsert. Its fingerprint is cleared until analysis hashes the new content.
 #[derive(Debug, Clone)]
 pub struct ScannedFile {
     pub path: PathBuf,
     pub size: i64,
     pub mtime_ms: i64,
-    pub fingerprint: String,
     pub format: PhotoFormat,
     pub state: ImportState,
 }
@@ -153,7 +152,7 @@ pub fn apply_scan(
         let mut upsert = tx.prepare(
             "INSERT INTO photo
                (root_id, source_path, file_size, mtime_ms, fingerprint, format, import_state)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+             VALUES (?1, ?2, ?3, ?4, '', ?5, ?6)
              ON CONFLICT (source_path) DO UPDATE SET
                file_size = excluded.file_size,
                mtime_ms = excluded.mtime_ms,
@@ -172,7 +171,6 @@ pub fn apply_scan(
                         path_text(&file.path)?,
                         file.size,
                         file.mtime_ms,
-                        file.fingerprint,
                         file.format,
                         file.state,
                     ],
@@ -204,18 +202,19 @@ fn path_text(path: &Path) -> AppResult<&str> {
         .ok_or_else(|| AppError::Invalid(format!("path is not UTF-8: {}", path.display())))
 }
 
-/// A photo waiting for metadata and a thumbnail.
+/// A photo waiting for its fingerprint, metadata and thumbnail, identified by the file
+/// version the scan recorded.
 #[derive(Debug, Clone)]
 pub struct PendingPhoto {
     pub id: PhotoId,
     pub path: PathBuf,
+    pub size: i64,
     pub mtime_ms: i64,
-    pub fingerprint: String,
 }
 
 pub fn pending_photos(conn: &Connection, root: RootId) -> AppResult<Vec<PendingPhoto>> {
     let mut stmt = conn.prepare(
-        "SELECT id, source_path, mtime_ms, fingerprint FROM photo
+        "SELECT id, source_path, file_size, mtime_ms FROM photo
          WHERE root_id = ?1 AND import_state = 'pending' ORDER BY source_path",
     )?;
     let rows = stmt
@@ -223,8 +222,8 @@ pub fn pending_photos(conn: &Connection, root: RootId) -> AppResult<Vec<PendingP
             Ok(PendingPhoto {
                 id: row.get(0)?,
                 path: PathBuf::from(row.get::<_, String>(1)?),
-                mtime_ms: row.get(2)?,
-                fingerprint: row.get(3)?,
+                size: row.get(2)?,
+                mtime_ms: row.get(3)?,
             })
         })?
         .collect::<Result<_, _>>()?;
@@ -234,6 +233,7 @@ pub fn pending_photos(conn: &Connection, root: RootId) -> AppResult<Vec<PendingP
 /// Everything the analysis step learned about one photo.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct AnalyzedPhoto {
+    pub fingerprint: String,
     pub width: Option<u32>,
     pub height: Option<u32>,
     pub shot_at: Option<String>,
@@ -250,8 +250,8 @@ pub struct AnalyzedPhoto {
 
 /// Matches only the exact pending row an analysis started from, so an outcome that
 /// outlived its row (root removed, file rescanned) changes nothing.
-const PENDING_MATCH: &str = "id = ?1 AND source_path = ?2 AND fingerprint = ?3
-    AND import_state = 'pending'";
+const PENDING_MATCH: &str = "id = ?1 AND source_path = ?2 AND file_size = ?3
+    AND mtime_ms = ?4 AND import_state = 'pending'";
 
 /// Stores a successful analysis. Returns `false` when `pending` no longer matches its row.
 pub fn record_ready(
@@ -261,16 +261,18 @@ pub fn record_ready(
 ) -> AppResult<bool> {
     let updated = conn.execute(
         &format!(
-            "UPDATE photo SET import_state = 'ready', import_error = NULL,
-               width = ?4, height = ?5, shot_at = ?6, gps_lat = ?7, gps_lon = ?8, camera = ?9,
-               lens = ?10, focal_length_mm = ?11, aperture = ?12, exposure_time = ?13,
-               iso = ?14, dhash = ?15, sharpness = ?16
+            "UPDATE photo SET import_state = 'ready', import_error = NULL, fingerprint = ?5,
+               width = ?6, height = ?7, shot_at = ?8, gps_lat = ?9, gps_lon = ?10,
+               camera = ?11, lens = ?12, focal_length_mm = ?13, aperture = ?14,
+               exposure_time = ?15, iso = ?16, dhash = ?17, sharpness = ?18
              WHERE {PENDING_MATCH}"
         ),
         params![
             pending.id,
             path_text(&pending.path)?,
-            pending.fingerprint,
+            pending.size,
+            pending.mtime_ms,
+            photo.fingerprint,
             photo.width,
             photo.height,
             photo.shot_at,
@@ -293,12 +295,13 @@ pub fn record_ready(
 pub fn record_failure(conn: &Connection, pending: &PendingPhoto, error: &str) -> AppResult<bool> {
     let updated = conn.execute(
         &format!(
-            "UPDATE photo SET import_state = 'failed', import_error = ?4 WHERE {PENDING_MATCH}"
+            "UPDATE photo SET import_state = 'failed', import_error = ?5 WHERE {PENDING_MATCH}"
         ),
         params![
             pending.id,
             path_text(&pending.path)?,
-            pending.fingerprint,
+            pending.size,
+            pending.mtime_ms,
             error
         ],
     )?;
@@ -389,15 +392,23 @@ pub fn get_photo(conn: &Connection, thumbs_dir: &Path, id: PhotoId) -> AppResult
     .ok_or_else(|| AppError::NotFound(format!("photo {id}")))
 }
 
-/// Source path and fingerprint, for generating cached proxies.
+/// Source path and fingerprint, for generating cached proxies. A photo whose content has
+/// not been fingerprinted yet has no cache identity.
 pub fn photo_source(conn: &Connection, id: PhotoId) -> AppResult<(PathBuf, String)> {
-    conn.query_row(
-        "SELECT source_path, fingerprint FROM photo WHERE id = ?1",
-        [id],
-        |row| Ok((PathBuf::from(row.get::<_, String>(0)?), row.get(1)?)),
-    )
-    .optional()?
-    .ok_or_else(|| AppError::NotFound(format!("photo {id}")))
+    let (path, fingerprint): (PathBuf, String) = conn
+        .query_row(
+            "SELECT source_path, fingerprint FROM photo WHERE id = ?1",
+            [id],
+            |row| Ok((PathBuf::from(row.get::<_, String>(0)?), row.get(1)?)),
+        )
+        .optional()?
+        .ok_or_else(|| AppError::NotFound(format!("photo {id}")))?;
+    if fingerprint.is_empty() {
+        return Err(AppError::Conflict(format!(
+            "photo {id} is not imported yet"
+        )));
+    }
+    Ok((path, fingerprint))
 }
 
 pub fn list_days(conn: &Connection) -> AppResult<Vec<DaySummary>> {
@@ -478,7 +489,6 @@ mod tests {
             path: PathBuf::from("/Photos/Trip/a.jpg"),
             size,
             mtime_ms: 0,
-            fingerprint: format!("fp{size}"),
             format: PhotoFormat::Jpeg,
             state: ImportState::Pending,
         };

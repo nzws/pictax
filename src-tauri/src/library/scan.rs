@@ -1,7 +1,7 @@
 //! Walking a library folder and identifying files without decoding them.
 
 use std::fs::File;
-use std::io::Read;
+
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
@@ -11,8 +11,6 @@ use crate::library::PhotoFormat;
 /// Image extensions we recognise but cannot decode. They are recorded as `unsupported` so
 /// the UI can say so, instead of vanishing like non-image files.
 const UNSUPPORTED_IMAGE_EXTENSIONS: &[&str] = &["gif", "webp", "bmp", "avif", "jxl", "psd"];
-
-const FINGERPRINT_PREFIX_BYTES: u64 = 64 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FoundFile {
@@ -126,16 +124,12 @@ fn classify(path: &Path) -> Option<PhotoFormat> {
     }
 }
 
-/// Cheap identity for a file's content: blake3 over its size and first 64 KiB. Names the
-/// cached thumbnail and preview, so an edited file never reuses a stale one.
-pub fn fingerprint(path: &Path, size: i64) -> std::io::Result<String> {
+/// Identity of a file's content: blake3 over every byte. Names the cached thumbnail and
+/// preview, so an edited file never reuses a stale one. Reads the whole file; run it where
+/// the file is about to be decoded anyway, so the decode reads from the page cache.
+pub fn fingerprint(path: &Path) -> std::io::Result<String> {
     let mut hasher = blake3::Hasher::new();
-    hasher.update(&size.to_le_bytes());
-    let mut prefix = Vec::new();
-    File::open(path)?
-        .take(FINGERPRINT_PREFIX_BYTES)
-        .read_to_end(&mut prefix)?;
-    hasher.update(&prefix);
+    hasher.update_reader(File::open(path)?)?;
     Ok(hasher.finalize().to_hex().to_string())
 }
 
@@ -192,15 +186,18 @@ mod tests {
     }
 
     #[test]
-    fn fingerprint_tracks_content_and_size() {
+    fn fingerprint_covers_every_byte() {
         let dir = tempfile::tempdir().unwrap();
         let a = dir.path().join("a");
         let b = dir.path().join("b");
-        std::fs::write(&a, b"hello").unwrap();
-        std::fs::write(&b, b"hello").unwrap();
-        assert_eq!(fingerprint(&a, 5).unwrap(), fingerprint(&b, 5).unwrap());
-        std::fs::write(&b, b"world").unwrap();
-        assert_ne!(fingerprint(&a, 5).unwrap(), fingerprint(&b, 5).unwrap());
-        assert_ne!(fingerprint(&a, 5).unwrap(), fingerprint(&a, 6).unwrap());
+        let mut bytes = vec![7u8; 1024 * 1024];
+        std::fs::write(&a, &bytes).unwrap();
+        std::fs::write(&b, &bytes).unwrap();
+        assert_eq!(fingerprint(&a).unwrap(), fingerprint(&b).unwrap());
+        if let Some(last) = bytes.last_mut() {
+            *last = 8;
+        }
+        std::fs::write(&b, &bytes).unwrap();
+        assert_ne!(fingerprint(&a).unwrap(), fingerprint(&b).unwrap());
     }
 }

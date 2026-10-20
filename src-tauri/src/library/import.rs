@@ -198,21 +198,16 @@ fn plan_scan(scan: &Scan, known: &HashMap<PathBuf, KnownFile>, thumbs: &Path) ->
         if current {
             continue;
         }
-        let (fingerprint, state) = match scan::fingerprint(&file.path, file.size) {
-            Ok(fp) if file.format == PhotoFormat::Unknown => (fp, ImportState::Unsupported),
-            Ok(fp) => (fp, ImportState::Pending),
-            Err(err) => {
-                tracing::warn!(%err, path = %file.path.display(), "cannot read file");
-                (String::new(), ImportState::Failed)
-            }
-        };
         plan.scanned.push(ScannedFile {
             path: file.path.clone(),
             size: file.size,
             mtime_ms: file.mtime_ms,
-            fingerprint,
             format: file.format,
-            state,
+            state: if file.format == PhotoFormat::Unknown {
+                ImportState::Unsupported
+            } else {
+                ImportState::Pending
+            },
         });
     }
     let present: HashSet<&Path> = scan.files.iter().map(|f| f.path.as_path()).collect();
@@ -327,15 +322,17 @@ fn store_outcome(
     }
 }
 
-/// Reads metadata, writes the thumbnail and computes similarity signals for one photo.
-/// Only reads the source file.
+/// Fingerprints the content, reads metadata, writes the thumbnail and computes similarity
+/// signals for one photo. Only reads the source file.
 fn analyze(photo: &PendingPhoto, thumbs_dir: &Path) -> AppResult<AnalyzedPhoto> {
+    let fingerprint = scan::fingerprint(&photo.path)?;
     let meta = exif_meta::read(&photo.path).unwrap_or_default();
     let image = decode_upright(&photo.path, Some(THUMB_EDGE))?;
-    thumbs::write_thumb(&image, thumbs_dir, &photo.fingerprint)?;
+    thumbs::write_thumb(&image, thumbs_dir, &fingerprint)?;
     let gray = imageops::grayscale(&image);
     let (width, height) = upright_size(&photo.path, &meta).unzip();
     Ok(AnalyzedPhoto {
+        fingerprint,
         width,
         height,
         shot_at: meta.shot_at.clone().or_else(|| mtime_text(photo.mtime_ms)),
@@ -740,6 +737,32 @@ mod tests {
         store_outcome(&h.state, &stale, &Ok(AnalyzedPhoto::default()));
 
         assert_eq!(h.photo_named("a.jpg").import_state, ImportState::Pending);
+    }
+
+    #[test]
+    fn a_change_past_the_first_bytes_gets_new_cached_proxies() {
+        let h = Harness::new();
+        let mut bytes = shot_jpeg(0, 0);
+        bytes.resize(200 * 1024, 0);
+        let path = h.write("a.jpg", &bytes);
+        h.import();
+        let id = h.photo_named("a.jpg").id;
+        let (_, before) = repo::photo_source(&h.state.db.lock(), id).unwrap();
+
+        bytes[150 * 1024] = 1;
+        std::fs::write(&path, &bytes).unwrap();
+        let later = std::fs::metadata(&path).unwrap().modified().unwrap() + Duration::from_secs(2);
+        std::fs::File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(later)
+            .unwrap();
+        h.import();
+
+        let (_, after) = repo::photo_source(&h.state.db.lock(), id).unwrap();
+        assert_ne!(after, before);
+        assert!(thumb_path(&h.state.paths.thumbs, &after).exists());
     }
 
     fn set_mode(path: &Path, mode: u32) {
