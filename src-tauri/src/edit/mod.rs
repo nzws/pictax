@@ -1,3 +1,4 @@
+use rusqlite::types::{FromSql, FromSqlError, FromSqlResult, ToSql, ToSqlOutput, ValueRef};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -23,6 +24,35 @@ impl Aspect {
             Self::Portrait => 4.0 / 5.0,
             Self::Square => 1.0,
             Self::Landscape => 1.91,
+        }
+    }
+
+    /// Spelling stored in `draft.aspect`.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Portrait => "portrait",
+            Self::Square => "square",
+            Self::Landscape => "landscape",
+        }
+    }
+}
+
+impl ToSql for Aspect {
+    fn to_sql(&self) -> rusqlite::Result<ToSqlOutput<'_>> {
+        Ok(self.as_str().into())
+    }
+}
+
+impl FromSql for Aspect {
+    fn column_result(value: ValueRef<'_>) -> FromSqlResult<Self> {
+        match value.as_str()? {
+            "portrait" => Ok(Self::Portrait),
+            "square" => Ok(Self::Square),
+            "landscape" => Ok(Self::Landscape),
+            other => Err(FromSqlError::Other(
+                format!("unknown aspect {other:?}").into(),
+            )),
         }
     }
 }
@@ -167,3 +197,5 @@ mod tests {
 
 pub mod color;
 pub mod commands;
+pub mod geometry;
+pub mod render;
