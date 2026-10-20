@@ -51,9 +51,10 @@ function exactChannel(rgb: Rgb, channel: number, saturation: number): number {
 }
 
 function fastChannel(value: number, luma: number, saturation: number): number {
-  const scaled = clamp01((value - luma) * saturation + luma) * 255;
-  const fraction = scaled - Math.floor(scaled);
-  return Math.abs(fraction - 0.5) < BOUNDARY_EPSILON ? NEAR_BOUNDARY : Math.round(scaled);
+  const mixed = (value - luma) * saturation + luma;
+  const scaled = (mixed < 0 ? 0 : Math.min(mixed, 1)) * 255;
+  const rounded = Math.floor(scaled + 0.5);
+  return Math.abs(scaled + 0.5 - rounded) < BOUNDARY_EPSILON ? NEAR_BOUNDARY : rounded;
 }
 
 function channelTable(channelGain: number, contrast: number): Float64Array {
@@ -99,19 +100,23 @@ export class ColorLut {
       target.set(source);
       return;
     }
+    // Hot loop for live slider drags: locals instead of fields, no per-pixel allocation; the
+    // exact path (and its tuple) only runs for values that land on a rounding boundary.
     const saturation = this.#saturation;
+    const red = this.#red;
+    const green = this.#green;
+    const blue = this.#blue;
     for (let i = 0; i < source.length; i += 4) {
-      const rgb: Rgb = [
-        this.#red[source[i] ?? 0] ?? 0,
-        this.#green[source[i + 1] ?? 0] ?? 0,
-        this.#blue[source[i + 2] ?? 0] ?? 0,
-      ];
-      const luma = LUMA_B * rgb[2] + (LUMA_R * rgb[0] + LUMA_G * rgb[1]);
-      for (let channel = 0; channel < 3; channel += 1) {
-        const fast = fastChannel(rgb[channel] ?? 0, luma, saturation);
-        target[i + channel] =
-          fast === NEAR_BOUNDARY ? exactChannel(rgb, channel, saturation) : fast;
-      }
+      const rv = red[source[i] ?? 0] ?? 0;
+      const gv = green[source[i + 1] ?? 0] ?? 0;
+      const bv = blue[source[i + 2] ?? 0] ?? 0;
+      const luma = LUMA_B * bv + (LUMA_R * rv + LUMA_G * gv);
+      const ro = fastChannel(rv, luma, saturation);
+      const go = fastChannel(gv, luma, saturation);
+      const bo = fastChannel(bv, luma, saturation);
+      target[i] = ro === NEAR_BOUNDARY ? exactChannel([rv, gv, bv], 0, saturation) : ro;
+      target[i + 1] = go === NEAR_BOUNDARY ? exactChannel([rv, gv, bv], 1, saturation) : go;
+      target[i + 2] = bo === NEAR_BOUNDARY ? exactChannel([rv, gv, bv], 2, saturation) : bo;
       target[i + 3] = source[i + 3] ?? 255;
     }
   }
