@@ -57,6 +57,7 @@ Cache layout under the app cache dir:
 | --------------------------------- | --------------------------------- |
 | `thumbs/<fingerprint>.jpg`        | 512px thumbnails                  |
 | `previews/<fingerprint>-2048.jpg` | Editor and compare proxies        |
+| `previews/<photo>-<key>-540.jpg`  | Edited renders for the composer   |
 | `renders/`                        | Exported JPEGs                    |
 | `mock-staging/`                   | Assets "uploaded" by `MockStager` |
 

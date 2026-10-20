@@ -4,8 +4,8 @@ use rusqlite::{Connection, OptionalExtension, params};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
-use super::EditRecipe;
 use super::render::{self, RenderOptions};
+use super::{Aspect, EditRecipe};
 use crate::db::Db;
 use crate::error::{AppError, AppResult};
 use crate::events::{AppEvent, EventSink};
@@ -13,6 +13,8 @@ use crate::ids::PhotoId;
 
 const EXPORT_WIDTH: u32 = 1080;
 const EXPORT_QUALITY: u8 = 90;
+const PREVIEW_WIDTH: u32 = 540;
+const PREVIEW_QUALITY: u8 = 85;
 
 fn not_found(photo_id: PhotoId) -> AppError {
     AppError::NotFound(format!("photo {photo_id}"))
@@ -78,9 +80,9 @@ pub fn source_path(conn: &Connection, photo_id: PhotoId) -> AppResult<PathBuf> {
     .ok_or_else(|| not_found(photo_id))
 }
 
-/// Cache key covering both the recipe and the source file's current size and mtime, so
-/// replacing a source in place never serves a stale render.
-fn render_key(source: &Path, recipe: &EditRecipe) -> AppResult<String> {
+/// Cache key covering the recipe, the output aspect and the source file's current size and
+/// mtime, so replacing a source in place never serves a stale render.
+fn render_key(source: &Path, recipe: &EditRecipe, aspect: Option<Aspect>) -> AppResult<String> {
     let meta = std::fs::metadata(source)?;
     let mtime = meta
         .modified()?
@@ -90,26 +92,52 @@ fn render_key(source: &Path, recipe: &EditRecipe) -> AppResult<String> {
     hasher.update(&meta.len().to_le_bytes());
     hasher.update(&mtime.to_le_bytes());
     hasher.update(serde_json::to_string(recipe)?.as_bytes());
+    hasher.update(serde_json::to_string(&aspect)?.as_bytes());
     Ok(hasher.finalize().to_hex().to_string())
 }
 
-/// Renders the photo with its saved recipe at 1080 px wide in its own aspect, reusing an
-/// earlier render of the same recipe. Blocking; run it off the async runtime.
-pub fn export_photo(db: &Db, renders: &Path, photo_id: PhotoId) -> AppResult<PathBuf> {
+/// Renders the photo with its saved recipe into `dir`, reusing an earlier render of the same
+/// source, recipe, aspect and width. Blocking; run it off the async runtime.
+fn cached_render(
+    db: &Db,
+    dir: &Path,
+    photo_id: PhotoId,
+    aspect: Option<Aspect>,
+    (output_width, quality): (u32, u8),
+) -> AppResult<PathBuf> {
     let (source, recipe) = {
         let conn = db.lock();
         (source_path(&conn, photo_id)?, load_recipe(&conn, photo_id)?)
     };
-    let key = render_key(&source, &recipe)?;
-    let out = renders.join(format!("{photo_id}-{key}.jpg"));
+    let key = render_key(&source, &recipe, aspect)?;
+    let out = dir.join(format!("{photo_id}-{key}-{output_width}.jpg"));
     if !out.exists() {
-        let opts = RenderOptions {
-            output_width: EXPORT_WIDTH,
-        };
-        let img = render::render(&source, &recipe, None, &opts)?;
-        render::write_jpeg(&img, EXPORT_QUALITY, &out)?;
+        let img = render::render(&source, &recipe, aspect, &RenderOptions { output_width })?;
+        render::write_jpeg(&img, quality, &out)?;
     }
     Ok(out)
+}
+
+/// Renders the photo with its saved recipe at 1080 px wide in its own aspect. Blocking.
+pub fn export_photo(db: &Db, renders: &Path, photo_id: PhotoId) -> AppResult<PathBuf> {
+    cached_render(db, renders, photo_id, None, (EXPORT_WIDTH, EXPORT_QUALITY))
+}
+
+/// A 540 px rendering of the photo with its saved recipe, cropped to `aspect` (the photo's own
+/// crop when `None`): what a post shows before it is queued. Blocking.
+pub fn render_preview(
+    db: &Db,
+    previews: &Path,
+    photo_id: PhotoId,
+    aspect: Option<Aspect>,
+) -> AppResult<PathBuf> {
+    cached_render(
+        db,
+        previews,
+        photo_id,
+        aspect,
+        (PREVIEW_WIDTH, PREVIEW_QUALITY),
+    )
 }
 
 #[cfg(test)]
@@ -139,7 +167,7 @@ pub mod test_support {
 mod tests {
     use super::test_support::insert_photo;
     use super::*;
-    use crate::edit::{Adjustments, CropRect};
+    use crate::edit::{Adjustments, Aspect, CropRect};
     use crate::events::RecordingSink;
 
     fn edited() -> EditRecipe {
@@ -226,6 +254,56 @@ mod tests {
         assert_ne!(second, first);
         let img = image::open(&second).unwrap();
         assert_eq!((img.width(), img.height()), (1080, 1440));
+    }
+
+    #[test]
+    fn render_preview_shows_the_saved_recipe_in_the_requested_aspect() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("src.png");
+        image::RgbImage::from_pixel(800, 600, image::Rgb([90, 120, 200]))
+            .save(&source)
+            .unwrap();
+        let previews = dir.path().join("previews");
+        std::fs::create_dir(&previews).unwrap();
+        let db = Db::open_in_memory().unwrap();
+        let id = insert_photo(&db.lock(), source.to_str().unwrap(), "ready");
+
+        let square = render_preview(&db, &previews, id, Some(Aspect::Square)).unwrap();
+        assert!(square.starts_with(&previews));
+        let img = image::open(&square).unwrap();
+        assert_eq!((img.width(), img.height()), (540, 540));
+        assert_eq!(
+            render_preview(&db, &previews, id, Some(Aspect::Square)).unwrap(),
+            square
+        );
+        let own = render_preview(&db, &previews, id, None).unwrap();
+        let img = image::open(&own).unwrap();
+        assert_eq!((img.width(), img.height()), (540, 405));
+
+        let brighter = EditRecipe {
+            adjustments: Adjustments {
+                exposure: 1.0,
+                ..Adjustments::NEUTRAL
+            },
+            ..EditRecipe::default()
+        };
+        save_recipe(&db.lock(), &RecordingSink::default(), id, &brighter).unwrap();
+        let edited = render_preview(&db, &previews, id, Some(Aspect::Square)).unwrap();
+        assert_ne!(edited, square);
+        let before = image::open(&square)
+            .unwrap()
+            .to_rgb8()
+            .get_pixel(270, 270)
+            .0;
+        let after = image::open(&edited)
+            .unwrap()
+            .to_rgb8()
+            .get_pixel(270, 270)
+            .0;
+        assert!(
+            after[2] > before[2],
+            "the preview shows the saved exposure, {before:?} -> {after:?}"
+        );
     }
 
     #[test]

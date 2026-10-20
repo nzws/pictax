@@ -1,3 +1,5 @@
+import type { EditRecipe } from '../../bindings/EditRecipe';
+
 /** What a generated stand-in photo looks like: a sky, a sun or moon, and two ridgelines. */
 export interface Scene {
   skyTop: string;
@@ -67,6 +69,25 @@ export function shotSvg(shot: Shot, longEdge: number): string {
     `<circle cx="${sunX}" cy="${sunY}" r="${viewWidth * 0.035}" fill="${scene.glow}"/>`,
     `<path d="${ridge({ viewWidth, base: horizon, amplitude: 26, phase: seed * 0.7 })}" fill="${scene.far}"/>`,
     `<path d="${ridge({ viewWidth, base: horizon + viewHeight * 0.12, amplitude: 18, phase: seed * 1.3 + 2 })}" fill="${scene.near}"/>`,
+    '</svg>',
+  ].join('');
+}
+
+/**
+ * A stand-in for `edit::render`: the shot cropped to `ratio` (width / height) with the recipe's
+ * exposure, contrast and saturation as CSS filters.
+ */
+export function renderedSvg(
+  shot: Shot,
+  recipe: EditRecipe,
+  { ratio, width }: { ratio: number; width: number },
+): string {
+  const height = Math.max(1, Math.round(width / ratio));
+  const { exposure, contrast, saturation } = recipe.adjustments;
+  const filter = `brightness(${2 ** exposure}) contrast(${1 + contrast / 100}) saturate(${1 + saturation / 100})`;
+  return [
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">`,
+    `<image href="${svgDataUrl(shotSvg(shot, width * 2))}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid slice" style="filter:${filter}"/>`,
     '</svg>',
   ].join('');
 }

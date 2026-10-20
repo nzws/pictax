@@ -36,6 +36,15 @@ export const CANCELLABLE_STATES: ReadonlySet<JobState> = new Set<JobState>([
   'failed',
 ]);
 
+/** States whose items have all been rendered. */
+export const RENDERED_STATES: ReadonlySet<JobState> = new Set<JobState>([
+  'staging',
+  'preparing',
+  'awaitingApproval',
+  'needsReview',
+  'published',
+]);
+
 /** Render, stage and create a container per item, then the carousel container. */
 export function stepsBeforeApproval(itemCount: number): number {
   return itemCount * 3 + 1;
@@ -51,8 +60,8 @@ function stateAfterStep(stepsDone: number, itemCount: number): JobState {
   return stepsDone < stepsBeforeApproval(itemCount) ? 'preparing' : 'awaitingApproval';
 }
 
-/** One worker tick for a job in a working state. */
-export function advance(job: JobSummary): void {
+/** One worker tick for a job in a working state; `render` makes the file for item `index`. */
+export function advance(job: JobSummary, render: (index: number) => string): void {
   if (job.state === 'approved') {
     job.state = 'publishing';
     return;
@@ -75,9 +84,7 @@ export function advance(job: JobSummary): void {
     return;
   }
   if (job.state === 'rendering') {
-    job.renderedPaths.push(
-      `/Users/demo/Library/Caches/pictax/renders/job-${job.id}/${job.renderedPaths.length + 1}.jpg`,
-    );
+    job.renderedPaths.push(render(job.renderedPaths.length));
   }
   if (job.state !== 'queued') {
     job.stepsDone += 1;

@@ -1,12 +1,13 @@
 import { clsx } from 'clsx';
 import { useEffect, useRef, useState } from 'react';
 
+import { useBackend } from '../../app/backend-context';
+import { useBackendQuery } from '../../app/use-backend-query';
 import type { Aspect } from '../../bindings/Aspect';
 import type { PhotoId } from '../../bindings/PhotoId';
 import type { PhotoSummary } from '../../bindings/PhotoSummary';
 import { Icon } from '../../ui/icon';
 import { PhotoImage } from '../../ui/photo-image';
-import { usePreviewPath } from '../compare/use-preview-path';
 
 const ASPECT_CLASS: Record<Aspect, string> = {
   portrait: 'aspect-[4/5]',
@@ -14,11 +15,32 @@ const ASPECT_CLASS: Record<Aspect, string> = {
   landscape: 'aspect-[1.91/1]',
 };
 
-function Slide({ id, photo }: { id: PhotoId; photo: PhotoSummary | undefined }): React.JSX.Element {
-  const preview = usePreviewPath(id);
+/** The photo rendered with its saved edit in the post's aspect, refreshed when it is edited. */
+function useRenderPreview(id: PhotoId, aspect: Aspect): string | null {
+  const backend = useBackend();
+  const query = useBackendQuery(
+    `render-preview:${id}:${aspect}`,
+    () => backend.invoke('get_render_preview', { photoId: id, aspect }),
+    (event) => event.type === 'photosChanged' && event.photoIds.includes(id),
+  );
+  return query.data ?? null;
+}
+
+function Slide({
+  id,
+  photo,
+  aspect,
+  position,
+}: {
+  id: PhotoId;
+  photo: PhotoSummary | undefined;
+  aspect: Aspect;
+  position: number;
+}): React.JSX.Element {
+  const rendered = useRenderPreview(id, aspect);
   return (
     <div className="h-full w-full shrink-0 snap-center bg-black">
-      <PhotoImage path={preview ?? photo?.thumbPath ?? null} alt="" fit="cover" />
+      <PhotoImage path={rendered ?? photo?.thumbPath ?? null} alt={`${position}枚目`} fit="cover" />
     </div>
   );
 }
@@ -83,8 +105,8 @@ export function CarouselPreview({
             }}
             className="flex size-full snap-x snap-mandatory [scrollbar-width:none] overflow-x-auto overscroll-x-contain"
           >
-            {ids.map((id) => (
-              <Slide key={id} id={id} photo={photos.get(id)} />
+            {ids.map((id, slide) => (
+              <Slide key={id} id={id} photo={photos.get(id)} aspect={aspect} position={slide + 1} />
             ))}
           </div>
         )}

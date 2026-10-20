@@ -126,7 +126,11 @@ export function createFakeBackend(options: FakeBackendOptions = {}): Backend {
   let settings = DEFAULT_SETTINGS;
   const secrets = new Set<SecretKind>();
   const disconnected: InstagramStatus = { connected: false, username: null, expiresAt: null };
-  const publishing = new FakePublishing(store, options.jobStepMs ?? 550, () => settings.publisher);
+  const publishing = new FakePublishing(store, {
+    stepMs: options.jobStepMs ?? 550,
+    publisher: () => settings.publisher,
+    render: (photoId, aspect) => photos.renderPreview(photoId, aspect),
+  });
   const scenario = options.scenario ?? 'demo';
   if (scenario === 'demo') {
     photos.addRoot(SEED_ROOT_PATH);
@@ -163,6 +167,7 @@ export function createFakeBackend(options: FakeBackendOptions = {}): Backend {
       store.photo(photoId);
       return `/Users/demo/Library/Caches/pictax/exports/${photoId}.jpg`;
     },
+    get_render_preview: ({ photoId, aspect }) => photos.renderPreview(photoId, aspect),
     list_drafts: () => publishing.listDrafts(),
     create_draft: ({ title, aspect, photoIds }) => publishing.createDraft(title, aspect, photoIds),
     update_draft: ({ draftId, patch }) => publishing.updateDraft(draftId, patch),

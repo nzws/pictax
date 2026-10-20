@@ -5,6 +5,8 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { Backend } from '../../api/backend';
 import { BackendError } from '../../api/backend-error';
+import type { PhotoId } from '../../bindings/PhotoId';
+import { DEFAULT_RECIPE } from '../../lib/recipe';
 import { renderApp } from '../../test/render-app';
 import type { RenderedApp } from '../../test/render-app';
 
@@ -48,6 +50,15 @@ async function afterAutosave(): Promise<void> {
 async function queuedCaption(backend: Backend): Promise<string | undefined> {
   const [job] = await backend.invoke('list_jobs');
   return job?.caption;
+}
+
+async function draftCover(backend: Backend): Promise<PhotoId> {
+  const [draft] = await backend.invoke('list_drafts');
+  const cover = draft?.photoIds[0];
+  if (cover === undefined) {
+    throw new Error('the draft has no photos');
+  }
+  return cover;
 }
 
 function counter(label: string): string {
@@ -166,5 +177,46 @@ describe('composer', () => {
     expect(screen.getByRole('button', { name: '投稿キューへ' })).toBeDisabled();
     const [draft] = await app.backend.invoke('list_drafts');
     expect(draft?.title).toBe(before?.title);
+  });
+
+  it('previews each photo with its saved edit, cropped to the draft aspect', async () => {
+    const app = await renderApp();
+    await openComposerWithPickedPhotos(app);
+    const post = screen.getByRole('figure', { name: '投稿プレビュー' });
+    const cover = async (): Promise<string | null> => {
+      const image = await within(post).findByRole('img', { name: '1枚目' });
+      return image.getAttribute('src');
+    };
+    const coverPhoto = await draftCover(app.backend);
+    await waitFor(async () => {
+      await expect(cover()).resolves.toBe(
+        app.backend.fileUrl(
+          await app.backend.invoke('get_render_preview', {
+            photoId: coverPhoto,
+            aspect: 'portrait',
+          }),
+        ),
+      );
+    });
+
+    await app.backend.invoke('save_recipe', {
+      photoId: coverPhoto,
+      recipe: { ...DEFAULT_RECIPE, adjustments: { ...DEFAULT_RECIPE.adjustments, exposure: 1 } },
+    });
+    const edited = app.backend.fileUrl(
+      await app.backend.invoke('get_render_preview', { photoId: coverPhoto, aspect: 'portrait' }),
+    );
+    await waitFor(async () => {
+      await expect(cover()).resolves.toBe(edited);
+    });
+
+    await app.user.click(screen.getByRole('button', { name: '1:1（正方形）' }));
+    const square = app.backend.fileUrl(
+      await app.backend.invoke('get_render_preview', { photoId: coverPhoto, aspect: 'square' }),
+    );
+    expect(square).not.toBe(edited);
+    await waitFor(async () => {
+      await expect(cover()).resolves.toBe(square);
+    });
   });
 });
