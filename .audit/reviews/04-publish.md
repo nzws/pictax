@@ -1,0 +1,11 @@
+1. **Medium — Expired or missing containers can make a job permanently unretryable.** [worker.rs:523](/Users/nzws/ghq/github.com/nzws/pictax/src-tauri/src/publish/worker.rs:523)  
+   When a saved container returns the documented `24/2207008` error, `container_status(...).await?` exits before clearing it. Every retry reuses that ID and fails again. This also affects child containers. Handle `ApiErrorKind::ContainerExpired` as `Reuse::Recreate`, clear the affected IDs, and persist before rebuilding.
+
+2. **Medium — Failed cleanup permanently loses the records of public photos.** [worker.rs:735](/Users/nzws/ghq/github.com/nzws/pictax/src-tauri/src/publish/worker.rs:735)  
+   If R2 deletion fails—or backend construction fails because the user logged out or their Instagram token expired—the code still clears every `staged` entry. Subsequent cleanup scans cannot find these objects, leaving photos publicly accessible indefinitely. Clear each entry only after successful deletion, retain failures for retry, and resolve the stager independently of Instagram authentication.
+
+3. **Medium — Token refresh can undo logout or overwrite a newly connected account.** [instagram.rs:536](/Users/nzws/ghq/github.com/nzws/pictax/src-tauri/src/publish/instagram.rs:536)  
+   Refresh loads account A’s token and awaits the network. During that wait, logout can delete it or authentication can save account B’s token. Refresh then unconditionally saves A’s refreshed token, silently restoring A. Coordinate refresh, logout, and authentication with an authentication generation or serialized conditional update; discard refresh results if the stored session changed.
+
+4. **Medium — Changing staging settings breaks cleanup of existing uploads.** [live.rs:43](/Users/nzws/ghq/github.com/nzws/pictax/src-tauri/src/publish/live.rs:43)  
+   Upload a job to bucket A, change settings to bucket B, then cancel or finish the job. Cleanup deletes the saved key from B, where deletion of a nonexistent object succeeds, and forgets the record while the photo remains public in A. `StagedAsset` stores only a key and public URL, so it cannot recover the original storage destination. Persist the endpoint/bucket identity with each asset and use that destination for deletion.

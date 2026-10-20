@@ -1,0 +1,8 @@
+1. **High — [src-tauri/src/edit/render.rs:63](/Users/nzws/ghq/github.com/nzws/pictax/src-tauri/src/edit/render.rs:63): Valid recipes can cause enormous allocations.**  
+   A 600×400 source with crop `{x:0,y:0,width:0.000001,height:1}` passes recipe validation. Exporting at width 1080 computes a height of 720,000,000 pixels, then attempts a roughly 2.3 TB allocation. This can terminate the app instead of returning an error. **Fix:** validate calculated dimensions and total pixel count before allocation, returning `AppError::Invalid` when they exceed a reasonable render budget.
+
+2. **Medium — [src-tauri/src/edit/repo.rs:106](/Users/nzws/ghq/github.com/nzws/pictax/src-tauri/src/edit/repo.rs:106): Export cache ignores source changes.**  
+   Export a photo, replace or externally edit its source file at the same path, then export with the same recipe. The cache key still matches, so the command returns the old JPEG without reading the updated source. **Fix:** include the source fingerprint/version in the cache key and invalidate it when the source changes.
+
+3. **Medium — [src-tauri/src/draft/mod.rs:89](/Users/nzws/ghq/github.com/nzws/pictax/src-tauri/src/draft/mod.rs:89): Caption validation undercounts tags separated by punctuation.**  
+   A caption containing 31 distinct hashtags joined with commas, such as `#tag1,#tag2,…,#tag31`, counts as one hashtag. Likewise, comma-separated mentions count as one. The draft reports no corresponding limit issue despite exceeding the documented limits. **Fix:** scan hashtag and mention occurrences using token boundaries that support punctuation, rather than counting only whitespace-delimited tokens starting with the prefix.

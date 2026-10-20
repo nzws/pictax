@@ -1,0 +1,11 @@
+1. **high — [settings-dialog.tsx:179](/Users/nzws/ghq/github.com/nzws/pictax/src/features/settings/settings-dialog.tsx:179): Instagram publishing is unreachable through the UI.**  
+   On a fresh installation, users cannot enter either secret or connect an Instagram account: these controls are placeholders. No UI calls `set_secret`, `instagram_auth_url`, `instagram_complete_auth`, or `instagram_logout`. Selecting Instagram therefore produces jobs that fail for missing credentials, with no usable recovery path. This leaves the section 9 authenticated test-post acceptance criterion unmet.  
+   **Fix:** Implement secret entry, OAuth completion, connection status, and logout using the existing commands.
+
+2. **medium — [carousel-preview.tsx:21](/Users/nzws/ghq/github.com/nzws/pictax/src/features/composer/carousel-preview.tsx:21): Publication previews ignore saved edits.**  
+   Crop, rotate, or adjust a photo, then open its draft: the carousel displays the original display proxy with CSS center cropping. The worker instead renders the saved recipe. The final approval cover likewise uses an original thumbnail in [job-cover.tsx:34](/Users/nzws/ghq/github.com/nzws/pictax/src/features/queue/job-cover.tsx:34). Users consequently approve a different composition or appearance from the actual upload, contradicting P0’s pre-publication preview requirement.  
+   **Fix:** Render composer previews with the saved recipe and draft aspect; show the job’s frozen rendered assets during final approval.
+
+3. **medium — [composer-view.tsx:49](/Users/nzws/ghq/github.com/nzws/pictax/src/features/composer/composer-view.tsx:49): A failed save discards pending changes and still allows enqueueing stale content.**  
+   Enter a 101-character ASCII title—the input permits 120, while Rust permits 100—and change the caption before the debounce fires. `update_draft` rejects the entire patch. `flush` has already cleared it and swallows the failure through `attempt`, so enqueueing proceeds with the previously saved title and caption. The displayed caption can therefore differ from the queued snapshot, and the pending text is lost on navigation.  
+   **Fix:** Match the backend title limit, retain failed patches, and propagate save failure so enqueueing stops until all pending changes are persisted.
