@@ -7,6 +7,10 @@ const host = process.env['TAURI_DEV_HOST'];
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   clearScreen: false,
+  build: {
+    // Loaded from the app bundle on local disk, never over a network, so one larger chunk costs nothing.
+    chunkSizeWarningLimit: 1024,
+  },
   server: {
     port: 1420,
     strictPort: true,

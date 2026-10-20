@@ -85,7 +85,6 @@ pub fn run() -> Result<(), tauri::Error> {
             edit::commands::get_recipe,
             edit::commands::save_recipe,
             edit::commands::export_photo,
-            edit::commands::default_crop,
             draft::commands::list_drafts,
             draft::commands::create_draft,
             draft::commands::update_draft,

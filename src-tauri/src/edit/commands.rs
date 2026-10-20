@@ -1,7 +1,6 @@
 use tauri::State;
 
-use crate::edit::geometry::default_crop_for_aspect;
-use crate::edit::{CropAspect, CropRect, EditRecipe, repo};
+use crate::edit::{EditRecipe, repo};
 use crate::error::{AppError, AppResult};
 use crate::ids::PhotoId;
 use crate::state::AppState;
@@ -31,21 +30,4 @@ pub async fn export_photo(state: State<'_, AppState>, photo_id: PhotoId) -> AppR
             .await
             .map_err(|e| AppError::Io(std::io::Error::other(e)))??;
     Ok(path.to_string_lossy().into_owned())
-}
-
-/// The crop the editor starts from after the user picks `aspect`.
-#[tauri::command]
-pub async fn default_crop(
-    state: State<'_, AppState>,
-    photo_id: PhotoId,
-    quarter_turns: u8,
-    aspect: CropAspect,
-) -> AppResult<CropRect> {
-    if quarter_turns > 3 {
-        return Err(AppError::Invalid(format!(
-            "quarter_turns {quarter_turns} is outside 0..=3"
-        )));
-    }
-    let (w, h) = repo::photo_dimensions(&state.db.lock(), photo_id)?;
-    Ok(default_crop_for_aspect(w, h, quarter_turns, aspect))
 }

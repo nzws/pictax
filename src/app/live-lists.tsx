@@ -1,0 +1,50 @@
+import { use, useEffect } from 'react';
+
+import { useAppEvents, useBackend } from './backend-context';
+import { StoreContext } from './store';
+import type { Lists } from './store';
+import { useBackendQuery } from './use-backend-query';
+
+/** Keeps the app-wide lists in the store in sync with the backend's change events. */
+export function LiveLists(): null {
+  const backend = useBackend();
+  const store = use(StoreContext);
+  const roots = useBackendQuery('roots', () => backend.invoke('list_library_roots'), [
+    'importProgress',
+  ]);
+  const days = useBackendQuery('days', () => backend.invoke('list_days'), ['photosChanged']);
+  const groups = useBackendQuery('groups', () => backend.invoke('list_groups'), ['groupsChanged']);
+  const drafts = useBackendQuery('drafts', () => backend.invoke('list_drafts'), [
+    'draftsChanged',
+    'photosChanged',
+  ]);
+  const jobs = useBackendQuery('jobs', () => backend.invoke('list_jobs'), ['jobChanged']);
+
+  useAppEvents(['importProgress'], (event) => {
+    if (event.type === 'importProgress') {
+      store?.getState().recordImport(event.progress);
+    }
+  });
+
+  useEffect(() => {
+    const lists: Partial<Lists> = {};
+    if (roots.data !== undefined) {
+      lists.roots = roots.data;
+    }
+    if (days.data !== undefined) {
+      lists.days = days.data;
+    }
+    if (groups.data !== undefined) {
+      lists.groups = groups.data;
+    }
+    if (drafts.data !== undefined) {
+      lists.drafts = drafts.data;
+    }
+    if (jobs.data !== undefined) {
+      lists.jobs = jobs.data;
+    }
+    store?.getState().setLists(lists);
+  }, [store, roots.data, days.data, groups.data, drafts.data, jobs.data]);
+
+  return null;
+}

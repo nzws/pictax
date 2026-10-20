@@ -48,10 +48,55 @@
     // - vitest prefer-expect-assertions / no-importing-vitest-globals / require-hook /
     //   prefer-describe-function-title: globals are off and tests import explicitly.
     // - group-exports / max-dependencies: arbitrary layout rules; named exports at declaration are clearer.
+    // - no-magic-numbers: flags 0, 1 and every pixel size, duration and limit; values that carry
+    //   domain meaning are named constants, layout numbers read better inline.
+    // - one-var: forces `let a, b` declaration lists; one declaration per line diffs cleanly.
+    // - no-ternary: conditional JSX is written with ternaries (no-nested-ternary stays on).
+    // - unicorn/no-null: the Rust IPC contract encodes `Option` as `null`.
+    // - import/exports-last: same reason as group-exports.
+    // - max-statements / max-lines-per-function: the defaults (10 / 50) are sized for small helpers;
+    //   React components declare their hooks and handlers in one body. Raised, not removed.
+    // - vitest prefer-to-be-truthy / prefer-to-be-falsy: contradict prefer-strict-boolean-matchers.
+    // - capitalized-comments: kept, but a wrapped comment line continues the sentence above it.
+    // - no-duplicate-imports: allows a separate `import type` line, which
+    //   import/consistent-type-specifier-style requires.
+    // - react/jsx-max-depth: the default of 2 rules out an ordinary toolbar; 10 still flags runaway trees.
+    // - react-perf jsx-no-new-*-as-prop: flags every inline handler, including on DOM elements where
+    //   identity never matters. The hot paths (grid cells) are memoized deliberately instead.
+    // - no-confusing-void-expression: allows `onClick={() => setOpen(true)}` shorthand.
+    // - jsx-props-no-spreading: thin wrappers forward native props to the DOM element they wrap.
+    // - id-length: object keys mirror outside names (CSS, compass crop handles), so only bindings count.
+    // - react/incompatible-library: a React Compiler check; this build has no compiler, and TanStack
+    //   Virtual is the virtualizer the project ships with.
+    "react/incompatible-library": "off",
+    "react/jsx-max-depth": ["error", { "max": 10 }],
+    "react-perf/jsx-no-new-function-as-prop": "off",
+    "react-perf/jsx-no-new-object-as-prop": "off",
+    "react-perf/jsx-no-new-array-as-prop": "off",
+    "react-perf/jsx-no-jsx-as-prop": "off",
+    "typescript/no-confusing-void-expression": ["error", { "ignoreArrowShorthand": true }],
+    "react/jsx-props-no-spreading": ["error", { "html": "ignore" }],
+    "max-statements": ["error", { "max": 30 }],
+    "no-duplicate-imports": ["error", { "allowSeparateTypeImports": true }],
+    "vitest/prefer-to-be-truthy": "off",
+    "vitest/prefer-to-be-falsy": "off",
+    "capitalized-comments": ["error", "always", { "ignoreConsecutiveComments": true }],
+    "max-lines-per-function": [
+      "error",
+      { "max": 160, "skipBlankLines": true, "skipComments": true }
+    ],
+    "no-magic-numbers": "off",
+    "one-var": "off",
+    "no-ternary": "off",
+    "unicorn/no-null": "off",
+    "import/exports-last": "off",
     "typescript/prefer-readonly-parameter-types": "off",
     "import/group-exports": "off",
     "import/max-dependencies": "off",
-    "id-length": ["error", { "min": 2, "exceptions": ["_", "i", "x", "y", "K", "T"] }],
+    "id-length": [
+      "error",
+      { "min": 2, "properties": "never", "exceptions": ["_", "i", "x", "y", "K", "T"] }
+    ],
     "eqeqeq": "error",
     "no-console": [
       "error",
@@ -116,6 +161,32 @@
       "files": ["*.config.ts"],
       "rules": {
         "import/no-default-export": "off"
+      }
+    },
+    {
+      // The test setup file registers global hooks outside any describe block.
+      "files": ["src/test/setup.ts"],
+      "rules": {
+        "vitest/no-hooks": "off",
+        "vitest/require-top-level-describe": "off"
+      }
+    },
+    {
+      // Playwright specs: the vitest plugin's naming and globals rules do not apply, and UI steps
+      // must run one after another, so awaiting inside a loop is the point.
+      "files": ["e2e/**/*.ts"],
+      "rules": {
+        "vitest/consistent-test-filename": "off",
+        "vitest/prefer-importing-vitest-globals": "off",
+        "no-await-in-loop": "off"
+      }
+    },
+    {
+      // A describe block is one function holding a whole suite.
+      "files": ["**/*.test.ts", "**/*.test.tsx", "e2e/**/*.ts"],
+      "rules": {
+        "max-statements": "off",
+        "max-lines-per-function": "off"
       }
     }
   ]

@@ -78,24 +78,6 @@ pub fn source_path(conn: &Connection, photo_id: PhotoId) -> AppResult<PathBuf> {
     .ok_or_else(|| not_found(photo_id))
 }
 
-/// Upright pixel size recorded at import.
-pub fn photo_dimensions(conn: &Connection, photo_id: PhotoId) -> AppResult<(u32, u32)> {
-    let dims: (Option<u32>, Option<u32>) = conn
-        .query_row(
-            "SELECT width, height FROM photo WHERE id = ?1",
-            [photo_id],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .optional()?
-        .ok_or_else(|| not_found(photo_id))?;
-    match dims {
-        (Some(w), Some(h)) if w > 0 && h > 0 => Ok((w, h)),
-        _ => Err(AppError::Invalid(format!(
-            "photo {photo_id} has no known dimensions yet"
-        ))),
-    }
-}
-
 /// Cache key covering both the recipe and the source file's current size and mtime, so
 /// replacing a source in place never serves a stale render.
 fn render_key(source: &Path, recipe: &EditRecipe) -> AppResult<String> {

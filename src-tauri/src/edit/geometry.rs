@@ -29,7 +29,7 @@
 //! `0: (t.x, t.y)`, `1: (t.y, W' − t.x)`, `2: (W' − t.x, H' − t.y)`, `3: (H' − t.y, t.x)`,
 //! which is sampled bilinearly.
 
-use super::{Aspect, CropAspect, CropRect, EditRecipe};
+use super::{Aspect, CropRect, EditRecipe};
 
 /// Size of the frame (step 1) for an upright `src_w` x `src_h` source.
 #[must_use]
@@ -74,24 +74,6 @@ pub fn effective_crop(
     };
     let (fw, fh) = frame_size(src_w, src_h, recipe.quarter_turns);
     fit_ratio(recipe.crop, fw, fh, aspect.ratio())
-}
-
-/// The crop the editor starts from when the user picks an aspect: the largest centred
-/// rectangle of that ratio in the frame, or the whole frame for `Original` and `Free`.
-#[must_use]
-pub fn default_crop_for_aspect(
-    src_w: u32,
-    src_h: u32,
-    quarter_turns: u8,
-    aspect: CropAspect,
-) -> CropRect {
-    match aspect {
-        CropAspect::Original | CropAspect::Free => CropRect::FULL,
-        CropAspect::Fixed(a) => {
-            let (fw, fh) = frame_size(src_w, src_h, quarter_turns);
-            fit_ratio(CropRect::FULL, fw, fh, a.ratio())
-        }
-    }
 }
 
 const RATIO_TOLERANCE: f64 = 1e-9;
@@ -181,10 +163,6 @@ mod tests {
 
     fn close(a: f64, b: f64) -> bool {
         (a - b).abs() < 1e-9
-    }
-
-    fn rect_close(a: CropRect, b: CropRect) -> bool {
-        close(a.x, b.x) && close(a.y, b.y) && close(a.width, b.width) && close(a.height, b.height)
     }
 
     fn recipe(quarter_turns: u8, straighten_deg: f64, crop: CropRect) -> EditRecipe {
@@ -293,38 +271,6 @@ mod tests {
         };
         let r = recipe(0, 0.0, crop);
         assert_eq!(effective_crop(&r, 600, 400, Some(Aspect::Square)), crop);
-    }
-
-    #[test]
-    fn default_crop_is_the_largest_centred_rect() {
-        let square = default_crop_for_aspect(600, 400, 0, CropAspect::Fixed(Aspect::Square));
-        assert!(rect_close(
-            square,
-            CropRect {
-                x: 1.0 / 6.0,
-                y: 0.0,
-                width: 2.0 / 3.0,
-                height: 1.0
-            }
-        ));
-        let portrait = default_crop_for_aspect(600, 400, 1, CropAspect::Fixed(Aspect::Portrait));
-        assert!(rect_close(
-            portrait,
-            CropRect {
-                x: 0.0,
-                y: (1.0 - 500.0 / 600.0) / 2.0,
-                width: 1.0,
-                height: 500.0 / 600.0
-            }
-        ));
-        assert_eq!(
-            default_crop_for_aspect(600, 400, 0, CropAspect::Original),
-            CropRect::FULL
-        );
-        assert_eq!(
-            default_crop_for_aspect(600, 400, 3, CropAspect::Free),
-            CropRect::FULL
-        );
     }
 
     #[test]

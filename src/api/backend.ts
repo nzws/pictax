@@ -1,7 +1,5 @@
 import type { AppEvent } from '../bindings/AppEvent';
 import type { Aspect } from '../bindings/Aspect';
-import type { CropAspect } from '../bindings/CropAspect';
-import type { CropRect } from '../bindings/CropRect';
 import type { DaySummary } from '../bindings/DaySummary';
 import type { Draft } from '../bindings/Draft';
 import type { DraftId } from '../bindings/DraftId';
@@ -47,7 +45,6 @@ export interface Commands {
   get_recipe: (args: { photoId: PhotoId }) => EditRecipe;
   save_recipe: (args: { photoId: PhotoId; recipe: EditRecipe }) => null;
   export_photo: (args: { photoId: PhotoId }) => string;
-  default_crop: (args: { photoId: PhotoId; quarterTurns: number; aspect: CropAspect }) => CropRect;
   list_drafts: () => Draft[];
   create_draft: (args: { title: string; aspect: Aspect; photoIds: PhotoId[] }) => Draft;
   update_draft: (args: { draftId: DraftId; patch: DraftPatch }) => Draft;
