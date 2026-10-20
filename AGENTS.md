@@ -6,7 +6,7 @@ A local-first macOS desktop app that indexes a folder of camera photos, groups s
 
 - Tauri 2 shell. The Rust backend lives in `src-tauri/`, and the React 19 + TypeScript frontend in `src/`.
 - SQLite through `rusqlite`. Migrations are in `src-tauri/migrations/` and run at startup.
-- Toolchain versions are pinned in `mise.toml`. Run `mise install` once.
+- Toolchain versions are pinned in `mise.toml`. Run `mise install` once. In shells where mise is not activated, which includes git hooks and agents, prefix commands with `mise x --`.
 
 ## Commands
 
@@ -14,6 +14,7 @@ A local-first macOS desktop app that indexes a folder of camera photos, groups s
 | ------------------------------------------ | --------------- |
 | Run the app                                | `pnpm app`      |
 | Run the frontend only, with a fake backend | `pnpm dev`      |
+| E2E against the fake backend               | `pnpm test:e2e` |
 | Run every gate CI runs                     | `pnpm check`    |
 | Regenerate the TS types from Rust          | `pnpm bindings` |
 | Format everything                          | `pnpm format`   |
@@ -23,7 +24,9 @@ A local-first macOS desktop app that indexes a folder of camera photos, groups s
 ## Rules
 
 - **Never write to source photos.** Generated files go under the app cache dir (`AppPaths`).
-- **Rust owns the IPC types.** Types that cross IPC are Rust structs deriving `ts_rs::TS`. Regenerate them with `pnpm bindings` and never edit `src/bindings/` by hand. CI fails when the bindings are stale.
+- **Rust owns the IPC types.** Types that cross IPC are Rust structs deriving `ts_rs::TS`. Regenerate them with `pnpm bindings`, which runs cargo from `src-tauri/` so that `.cargo/config.toml` applies. Commit the raw ts-rs output: `src/bindings/` is excluded from oxfmt, so `cargo test` never dirties the tree. Never edit `src/bindings/` by hand. CI fails when the bindings are stale.
+- **Adding a command touches three places.** Register it in `generate_handler!` (`src-tauri/src/lib.rs`), declare it in `Commands` (`src/api/backend.ts`), and implement it in the fake backend (`src/api/fake/`). `src/api/command-registry.test.ts` fails when the first two disagree, and tsc fails when the fake is missing it.
+- **Migrations are append-only.** Add the next numbered file in `src-tauri/migrations/` and list it in `db.rs`. When parallel branches each add one, renumber at merge time.
 - **IDs are branded newtypes** (`PhotoId`, `GroupId`, …, in `src-tauri/src/ids.rs`). Do not pass raw numbers.
 - **Validate at the boundary.** Command handlers parse and validate their input, as in `EditRecipe::validate`. Domain functions trust their types.
 - **Keep commands thin.** Each domain module (`library`, `grouping`, `edit`, `draft`, `publish`) holds pure logic plus a `commands.rs` that only adapts it to Tauri. Domain code emits events through the `EventSink` trait, never through Tauri directly, so it can be tested headless with `RecordingSink`.
@@ -32,6 +35,8 @@ A local-first macOS desktop app that indexes a folder of camera photos, groups s
 - **Secrets live in the macOS keychain.** Never put them in SQLite, settings JSON or logs.
 - **Lint strictness is intentional.** Clippy runs `pedantic` + `nursery` and denies `unwrap`, `expect`, `panic` and indexing outside tests. oxlint enables every non-nursery category. Fix the code rather than disabling a rule. If a rule truly does not fit, turn it off in config with a reason, not inline.
 - **Name TS files in kebab-case** and use named exports only.
+- **Preview must match export.** The colour math (`src/lib/color.ts`) and geometry (`src/lib/geometry.ts`) mirror `edit/color.rs` and `edit/geometry.rs`. The colour side is pinned by `src-tauri/tests/fixtures/color-vectors.json`. Apply geometry first and colour second, as the export does.
+- **Review milestones with Codex.** Run `.audit/reviews/codex-review.sh <base-sha> <out.md> "<focus>"` (read-only `codex exec`) after a feature merges. Fix confirmed findings with a regression test that fails first.
 
 ## Commits
 
