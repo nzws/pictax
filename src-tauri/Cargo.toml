@@ -31,6 +31,11 @@ uuid = { version = "1", features = ["v7", "serde"] }
 tempfile = "3"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+aws-sdk-s3 = { version = "1", default-features = false, features = [
+  "default-https-client",
+  "rt-tokio",
+  "http-1x",
+] }
 
 
 [lints.rust]

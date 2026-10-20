@@ -3,9 +3,16 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use aws_sdk_s3::config::{
+    BehaviorVersion, Credentials, Region, RequestChecksumCalculation, ResponseChecksumValidation,
+    timeout::TimeoutConfig,
+};
+use aws_sdk_s3::primitives::ByteStream;
+
 use super::{BoxFuture, StagedAsset};
-use crate::error::AppResult;
+use crate::error::{AppError, AppResult};
 use crate::ids::JobId;
+use crate::settings::StagingSettings;
 
 pub trait Stager: Send + Sync + std::fmt::Debug {
     /// Uploads `local` under `key`. Uploading the same key twice overwrites, so a retried
@@ -87,9 +94,126 @@ impl Stager for MockStager {
     }
 }
 
+/// S3-compatible bucket (Cloudflare R2) behind a public base URL.
+#[derive(Debug)]
+pub struct R2Stager {
+    client: aws_sdk_s3::Client,
+    bucket: String,
+    public_base_url: String,
+}
+
+impl R2Stager {
+    pub fn new(settings: &StagingSettings, secret_access_key: &str) -> AppResult<Self> {
+        let required = [
+            ("endpoint", &settings.endpoint),
+            ("bucket", &settings.bucket),
+            ("access key id", &settings.access_key_id),
+            ("public base URL", &settings.public_base_url),
+        ];
+        if let Some((name, _)) = required.iter().find(|(_, value)| value.trim().is_empty()) {
+            return Err(AppError::Invalid(format!("staging {name} is not set")));
+        }
+        if !settings.public_base_url.starts_with("https://") {
+            return Err(AppError::Invalid(
+                "staging public base URL must start with https://".into(),
+            ));
+        }
+        if secret_access_key.is_empty() {
+            return Err(AppError::Invalid(
+                "staging secret access key is not set".into(),
+            ));
+        }
+        let region = if settings.region.trim().is_empty() {
+            "auto".to_owned()
+        } else {
+            settings.region.trim().to_owned()
+        };
+        let config = aws_sdk_s3::Config::builder()
+            .behavior_version(BehaviorVersion::latest())
+            .endpoint_url(settings.endpoint.trim())
+            .region(Region::new(region))
+            .force_path_style(true)
+            .credentials_provider(Credentials::new(
+                settings.access_key_id.trim(),
+                secret_access_key,
+                None,
+                None,
+                "pictax-settings",
+            ))
+            // R2 rejects the SDK's default flexible checksums on some operations.
+            .request_checksum_calculation(RequestChecksumCalculation::WhenRequired)
+            .response_checksum_validation(ResponseChecksumValidation::WhenRequired)
+            .timeout_config(
+                TimeoutConfig::builder()
+                    .connect_timeout(Duration::from_secs(15))
+                    .operation_timeout(Duration::from_secs(120))
+                    .build(),
+            )
+            .build();
+        Ok(Self {
+            client: aws_sdk_s3::Client::from_conf(config),
+            bucket: settings.bucket.trim().to_owned(),
+            public_base_url: settings.public_base_url.trim_end_matches('/').to_owned(),
+        })
+    }
+}
+
+fn s3_error(action: &str, err: impl std::error::Error) -> AppError {
+    AppError::Publish(format!(
+        "staging {action} failed: {}",
+        aws_sdk_s3::error::DisplayErrorContext(err)
+    ))
+}
+
+impl Stager for R2Stager {
+    fn stage<'a>(&'a self, local: &'a Path, key: &'a str) -> BoxFuture<'a, AppResult<StagedAsset>> {
+        Box::pin(async move {
+            let body = ByteStream::from_path(local)
+                .await
+                .map_err(|err| s3_error("read", err))?;
+            self.client
+                .put_object()
+                .bucket(&self.bucket)
+                .key(key)
+                .content_type("image/jpeg")
+                .body(body)
+                .send()
+                .await
+                .map_err(|err| s3_error("upload", err))?;
+            Ok(StagedAsset {
+                key: key.to_owned(),
+                url: format!("{}/{key}", self.public_base_url),
+            })
+        })
+    }
+
+    fn delete<'a>(&'a self, asset: &'a StagedAsset) -> BoxFuture<'a, AppResult<()>> {
+        Box::pin(async move {
+            self.client
+                .delete_object()
+                .bucket(&self.bucket)
+                .key(&asset.key)
+                .send()
+                .await
+                .map_err(|err| s3_error("delete", err))?;
+            Ok(())
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn settings() -> StagingSettings {
+        StagingSettings {
+            endpoint: "https://acct.r2.cloudflarestorage.com".into(),
+            bucket: "pictax".into(),
+            region: String::new(),
+            access_key_id: "AKID".into(),
+            public_base_url: "https://cdn.example.com/".into(),
+        }
+    }
 
     #[test]
     fn keys_depend_only_on_job_index_and_content() {
@@ -104,6 +228,18 @@ mod tests {
         assert_eq!(key, staging_key(JobId(7), 2, &b).unwrap());
         std::fs::write(&b, b"different").unwrap();
         assert_ne!(key, staging_key(JobId(7), 2, &b).unwrap());
+    }
+
+    #[test]
+    fn r2_stager_requires_complete_https_settings() {
+        assert!(R2Stager::new(&settings(), "secret").is_ok());
+        assert!(R2Stager::new(&settings(), "").is_err());
+        let mut missing = settings();
+        missing.bucket = " ".into();
+        assert!(R2Stager::new(&missing, "secret").is_err());
+        let mut plain = settings();
+        plain.public_base_url = "http://cdn.example.com".into();
+        assert!(R2Stager::new(&plain, "secret").is_err());
     }
 
     #[tokio::test]
