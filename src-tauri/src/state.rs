@@ -42,4 +42,5 @@ pub struct AppState {
     pub db: Db,
     pub paths: AppPaths,
     pub events: Arc<dyn EventSink>,
+    pub publish: crate::publish::Handle,
 }
