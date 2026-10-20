@@ -1,5 +1,5 @@
 import { clsx } from 'clsx';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import type { Aspect } from '../../bindings/Aspect';
 import type { PhotoId } from '../../bindings/PhotoId';
@@ -42,6 +42,13 @@ export function CarouselPreview({
 }): React.JSX.Element {
   const track = useRef<HTMLDivElement>(null);
   const [index, setIndex] = useState(0);
+  const [cover] = ids;
+  // A new cover (reorder or removal) brings the preview back to the first slide.
+  useEffect(() => {
+    if (cover !== undefined) {
+      track.current?.scrollTo({ left: 0 });
+    }
+  }, [cover]);
   const go = (next: number): void => {
     const element = track.current;
     if (element !== null) {
@@ -58,7 +65,9 @@ export function CarouselPreview({
           <span className="bg-raised block size-full rounded-full border-2 border-black" />
         </span>
         <span className="text-[12.5px] font-semibold">your.account</span>
-        <span className="text-2xs text-ink-3 ml-auto">{title}</span>
+        <span className="text-2xs text-ink-3 ml-auto min-w-0 truncate" title={title}>
+          {title}
+        </span>
       </div>
       <div className={clsx('relative w-full', ASPECT_CLASS[aspect])}>
         {ids.length === 0 ? (

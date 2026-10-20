@@ -3,12 +3,13 @@ import { Dialog } from '@base-ui/react/dialog';
 import { clsx } from 'clsx';
 import type { ReactNode } from 'react';
 
-// Modals stay centred (not anchored to a trigger), fade with a slight scale, and drop the scale
-// under reduced motion. They are opened a few times a session, so they animate; 200ms ease-out.
+// Modals stack above the queue panel (z-20) and stay centred, since no trigger anchors them.
+// They open a few times a session, so they fade in with a slight scale over 200ms ease-out,
+// and reduced motion keeps only the fade.
 const BACKDROP =
-  'fixed inset-0 bg-black/55 transition-opacity duration-200 ease-(--ease-out) data-starting-style:opacity-0 data-ending-style:opacity-0';
+  'fixed inset-0 z-40 bg-black/55 transition-opacity duration-200 ease-(--ease-out) data-starting-style:opacity-0 data-ending-style:opacity-0';
 const POPUP =
-  'fixed top-1/2 left-1/2 flex max-h-[min(86vh,760px)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-xl border border-line-strong bg-chrome text-ink shadow-[0_24px_80px_rgb(0_0_0/0.55)] outline-none transition-[opacity,scale] duration-200 ease-(--ease-out) data-starting-style:opacity-0 data-ending-style:opacity-0 motion-safe:data-starting-style:scale-96 motion-safe:data-ending-style:scale-96';
+  'fixed top-1/2 left-1/2 z-50 flex max-h-[min(86vh,760px)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-xl border border-line-strong bg-chrome text-ink shadow-[0_24px_80px_rgb(0_0_0/0.55)] outline-none transition-[opacity,scale] duration-200 ease-(--ease-out) data-starting-style:opacity-0 data-ending-style:opacity-0 motion-safe:data-starting-style:scale-96 motion-safe:data-ending-style:scale-96';
 
 interface SheetProps {
   open: boolean;

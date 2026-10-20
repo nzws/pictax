@@ -146,7 +146,7 @@ function Composer({ draft }: { draft: Draft }): React.JSX.Element {
             disabled={locked}
             maxLength={120}
             onChange={(event) => text.changeTitle(event.target.value)}
-            className="hover:border-line focus:border-accent focus:bg-well h-7 w-full max-w-md rounded-md border border-transparent bg-transparent px-2 text-[14px] font-semibold tracking-[-0.01em] outline-none"
+            className="hover:border-line focus:border-accent focus:bg-well h-7 w-full max-w-2xl rounded-md border border-transparent bg-transparent px-2 text-[14px] font-semibold tracking-[-0.01em] outline-none"
           />
         </label>
         <Button tone="quiet" icon="trash" disabled={locked} onClick={() => setConfirmDelete(true)}>

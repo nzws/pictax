@@ -91,7 +91,9 @@ function JobRow({ job }: { job: JobSummary }): React.JSX.Element {
           />
         </div>
         {job.lastError === null ? null : (
-          <p className="text-reject mt-1.5 text-[12px] leading-relaxed">{job.lastError}</p>
+          <p className="text-reject mt-1.5 text-[12px] leading-relaxed [overflow-wrap:anywhere]">
+            {job.lastError}
+          </p>
         )}
         {job.state === 'needsReview' ? (
           <div className="border-reject/30 bg-reject/8 mt-2 rounded-md border px-3 py-2">

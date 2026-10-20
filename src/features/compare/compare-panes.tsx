@@ -31,7 +31,7 @@ export function Pane({
       aria-pressed={active}
       aria-label={`${photo.fileName}、${STATUS_LABEL[photo.status]}`}
       className={clsx(
-        'relative flex min-h-0 min-w-0 flex-1 flex-col rounded-md p-3 text-left transition-colors duration-100',
+        'relative flex min-h-0 min-w-0 flex-1 flex-col rounded-md p-3 text-left',
         active ? 'bg-white/[0.06] ring-1 ring-accent/70' : 'hover:bg-white/[0.03]',
       )}
     >
@@ -98,7 +98,7 @@ export function Filmstrip({
             aria-label={`${index + 1}枚目 ${photo.fileName}`}
             onClick={() => onPick(index)}
             className={clsx(
-              'relative aspect-[3/2] h-full shrink-0 rounded-[3px] bg-white/5 p-0.5 transition-colors duration-100',
+              'relative aspect-[3/2] h-full shrink-0 rounded-[3px] bg-white/5 p-0.5',
               index === cursor ? 'ring-2 ring-accent' : 'hover:bg-white/10',
             )}
           >

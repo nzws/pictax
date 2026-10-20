@@ -89,7 +89,8 @@ export function buildGridLayout(
       kind: 'header',
       key: `header:${groupId ?? 'none'}`,
       groupId,
-      title: info?.name ?? UNGROUPED,
+      // A group the list has not caught up with yet gets a blank title, not a wrong one.
+      title: info?.name ?? (groupId === null ? UNGROUPED : ''),
       count: ids.length,
       picked: info?.pickedCount ?? 0,
     });

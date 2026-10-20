@@ -77,17 +77,14 @@ function CellView({
         onOpen(photo.id);
       }}
       style={{ width: size, height: size, padding: Math.round(size * 0.07) }}
+      // No transitions: culling keys fire hundreds of times a session and must feel instant.
       className={clsx(
-        'relative block shrink-0 rounded-[4px] outline-none transition-colors duration-100',
+        'relative block shrink-0 rounded-[4px] outline-none',
         selected ? 'bg-white/14' : 'bg-white/[0.035] hover:bg-white/[0.07]',
         focused && 'ring-2 ring-accent ring-inset',
       )}
     >
-      <PhotoImage
-        path={photo.thumbPath}
-        alt=""
-        className={clsx('transition-opacity duration-150', rejected && 'opacity-30')}
-      />
+      <PhotoImage path={photo.thumbPath} alt="" className={clsx(rejected && 'opacity-30')} />
       {photo.status === 'picked' ? (
         <span
           aria-hidden="true"
@@ -132,7 +129,9 @@ function Header({
   return (
     <div className="flex h-full items-end justify-between gap-3 pb-2">
       <div className="flex min-w-0 items-baseline gap-2.5">
-        <h3 className="truncate text-[13px] font-semibold tracking-[-0.005em]">{row.title}</h3>
+        <h3 className="truncate text-[13px] font-semibold tracking-[-0.005em]" title={row.title}>
+          {row.title}
+        </h3>
         <span className="tabular text-2xs text-ink-3 shrink-0">{row.count}枚</span>
         {row.picked > 0 ? (
           <span className="tabular text-2xs text-accent shrink-0">採用 {row.picked}</span>
