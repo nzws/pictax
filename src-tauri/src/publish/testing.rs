@@ -12,7 +12,7 @@ use super::publisher::{
 };
 use super::render::Renderer;
 use super::stage::{MockStager, Stager};
-use super::{BoxFuture, ContainerId, MediaId, SnapshotItem, StagedAsset};
+use super::{BoxFuture, ContainerId, MediaId, SnapshotItem, StagedAsset, StagingTarget};
 use crate::edit::Aspect;
 use crate::error::{AppError, AppResult};
 use crate::ids::PhotoId;
@@ -256,17 +256,31 @@ pub enum StageFault {
 #[derive(Debug)]
 pub struct FaultyStager {
     pub bucket: MockStager,
+    /// What uploads record as their destination.
+    pub target: StagingTarget,
     stage_calls: AtomicUsize,
     faults: Mutex<VecDeque<StageFault>>,
+    failing_deletes: AtomicUsize,
 }
 
 impl FaultyStager {
     pub fn new(bucket: MockStager) -> Self {
+        Self::at(bucket, StagingTarget::Mock)
+    }
+
+    pub fn at(bucket: MockStager, target: StagingTarget) -> Self {
         Self {
             bucket,
+            target,
             stage_calls: AtomicUsize::new(0),
             faults: Mutex::default(),
+            failing_deletes: AtomicUsize::new(0),
         }
+    }
+
+    /// The next `n` deletes fail and leave their object in place.
+    pub fn fail_deletes(&self, n: usize) {
+        self.failing_deletes.store(n, Ordering::SeqCst);
     }
 
     pub fn inject(&self, fault: StageFault) {
@@ -288,7 +302,13 @@ impl Stager for FaultyStager {
             self.stage_calls.fetch_add(1, Ordering::SeqCst);
             let fault = self.faults.lock().unwrap().pop_front();
             match fault {
-                None => self.bucket.stage(local, key).await,
+                None => {
+                    let asset = self.bucket.stage(local, key).await?;
+                    Ok(StagedAsset {
+                        target: Some(self.target.clone()),
+                        ..asset
+                    })
+                }
                 Some(StageFault::Fail) => Err(AppError::Publish("injected staging failure".into())),
                 Some(StageFault::Hang) => std::future::pending().await,
             }
@@ -296,6 +316,13 @@ impl Stager for FaultyStager {
     }
 
     fn delete<'a>(&'a self, asset: &'a StagedAsset) -> BoxFuture<'a, AppResult<()>> {
+        let fail = self
+            .failing_deletes
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
+            .is_ok();
+        if fail {
+            return Box::pin(async { Err(AppError::Publish("injected delete failure".into())) });
+        }
         self.bucket.delete(asset)
     }
 }

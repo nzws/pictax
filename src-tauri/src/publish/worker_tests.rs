@@ -1,3 +1,5 @@
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
 use super::*;
@@ -9,12 +11,39 @@ use crate::publish::publisher::{ApiErrorKind, MockPublisher};
 use crate::publish::stage::MockStager;
 use crate::publish::testing::{FakeRenderer, Fault, FaultyPublisher, FaultyStager, Op, StageFault};
 
+/// Like the live wiring: the Instagram side needs a signed-in account.
 #[derive(Debug)]
-struct Fixed(Backend);
+struct TestBackends {
+    stager: Arc<FaultyStager>,
+    staging_moved_to: Arc<Mutex<Option<Arc<FaultyStager>>>>,
+    publisher: Arc<dyn Publisher>,
+    signed_in: Arc<AtomicBool>,
+}
 
-impl Backends for Fixed {
-    fn get(&self, _kind: PublisherKind) -> AppResult<Backend> {
-        Ok(self.0.clone())
+impl Backends for TestBackends {
+    fn stager(&self, _kind: PublisherKind) -> AppResult<Arc<dyn Stager>> {
+        let moved = self.staging_moved_to.lock().unwrap().clone();
+        Ok(moved.unwrap_or_else(|| Arc::clone(&self.stager)))
+    }
+
+    fn stager_at(&self, target: &StagingTarget) -> AppResult<Arc<dyn Stager>> {
+        let moved = self.staging_moved_to.lock().unwrap().clone();
+        [Some(Arc::clone(&self.stager)), moved]
+            .into_iter()
+            .flatten()
+            .find(|stager| stager.target == *target)
+            .map(|stager| -> Arc<dyn Stager> { stager })
+            .ok_or_else(|| AppError::Invalid("no such bucket".into()))
+    }
+
+    fn publisher(&self, _kind: PublisherKind) -> AppResult<Arc<dyn Publisher>> {
+        if self.signed_in.load(Ordering::SeqCst) {
+            Ok(Arc::clone(&self.publisher))
+        } else {
+            Err(AppError::Invalid(
+                "connect Instagram in Settings first".into(),
+            ))
+        }
     }
 }
 
@@ -25,6 +54,9 @@ struct World {
     events: Arc<RecordingSink>,
     publisher: Arc<FaultyPublisher>,
     stager: Arc<FaultyStager>,
+    /// Another bucket the staging settings were changed to.
+    staging_moved_to: Arc<Mutex<Option<Arc<FaultyStager>>>>,
+    signed_in: Arc<AtomicBool>,
     dir: tempfile::TempDir,
 }
 
@@ -72,6 +104,8 @@ impl World {
                 dir.path().join("staging"),
                 latency,
             ))),
+            staging_moved_to: Arc::default(),
+            signed_in: Arc::new(AtomicBool::new(true)),
             dir,
         }
     }
@@ -85,14 +119,18 @@ impl World {
         let wake = Arc::new(Notify::new());
         let events: Arc<dyn EventSink> = self.events.clone();
         let renderer: Arc<dyn Renderer> = renderer.clone();
-        let stager: Arc<dyn Stager> = self.stager.clone();
         let publisher: Arc<dyn Publisher> = self.publisher.clone();
         let worker = Worker::new(
             self.db.clone(),
             events,
             self.dir.path().join("renders"),
             renderer,
-            Arc::new(Fixed(Backend { stager, publisher })),
+            Arc::new(TestBackends {
+                stager: Arc::clone(&self.stager),
+                staging_moved_to: Arc::clone(&self.staging_moved_to),
+                publisher,
+                signed_in: Arc::clone(&self.signed_in),
+            }),
             Arc::clone(&wake),
             WorkerConfig {
                 poll_interval: Duration::from_millis(1),
@@ -159,6 +197,19 @@ impl World {
 
     fn wait_for(&self, id: JobId, state: JobState) -> JobRow {
         self.wait_until(id, state.as_str(), |job| job.state == state)
+    }
+
+    /// Keeps waking the worker, as its periodic tick would, until every upload is gone.
+    fn sweep_until_clean(&self, process: &Process) {
+        let start = Instant::now();
+        while !self.stager.live_keys().is_empty() {
+            assert!(
+                start.elapsed() < PATIENCE,
+                "staged uploads were never deleted"
+            );
+            process.wake.notify_one();
+            std::thread::sleep(Duration::from_millis(5));
+        }
     }
 
     fn wait_for_cleanup(&self) {
@@ -601,4 +652,106 @@ fn publishing_cannot_be_cancelled() {
         world.act(&process, id, JobEvent::Cancel),
         Err(AppError::Conflict(_))
     ));
+}
+
+/// Instagram answers 24/2207008 for a container it no longer has. Retry must rebuild the
+/// post rather than keep asking about the dead id.
+fn retry_rebuilds_after_instagram_loses(
+    lose: impl Fn(&FaultyPublisher, &JobRow),
+    images_created: usize,
+) {
+    let world = World::new();
+    let process = world.start(&renderer());
+    let id = world.enqueue(3);
+    process.wake.notify_one();
+    let ready = world.wait_for(id, JobState::AwaitingApproval);
+    lose(&world.publisher, &ready);
+
+    world.act(&process, id, JobEvent::Approve).unwrap();
+    world.wait_for(id, JobState::Failed);
+    assert_eq!(world.publisher.calls(Op::Publish), 0);
+
+    world.act(&process, id, JobEvent::Retry).unwrap();
+    world.wait_for(id, JobState::AwaitingApproval);
+    world.act(&process, id, JobEvent::Approve).unwrap();
+    world.wait_for(id, JobState::Published);
+    assert_eq!(world.publisher.published_count(), 1);
+    assert_eq!(world.publisher.calls(Op::CreateImage), images_created);
+    assert_eq!(world.publisher.calls(Op::CreateCarousel), 2);
+}
+
+#[test]
+fn retry_recreates_a_post_container_instagram_no_longer_has() {
+    retry_rebuilds_after_instagram_loses(
+        |instagram, ready| {
+            instagram
+                .instagram
+                .forget(ready.progress.container.as_ref().unwrap());
+        },
+        3,
+    );
+}
+
+#[test]
+fn retry_recreates_a_carousel_item_instagram_no_longer_has() {
+    retry_rebuilds_after_instagram_loses(
+        |instagram, ready| {
+            instagram
+                .instagram
+                .expire(ready.progress.container.as_ref().unwrap());
+            instagram
+                .instagram
+                .forget(ready.progress.items[1].container.as_ref().unwrap());
+        },
+        4,
+    );
+}
+
+#[test]
+fn a_failed_delete_is_retried_by_a_later_sweep() {
+    let world = World::new();
+    let process = world.start(&renderer());
+    let id = world.enqueue(2);
+    process.wake.notify_one();
+    world.wait_for(id, JobState::AwaitingApproval);
+    world.stager.fail_deletes(2);
+
+    world.act(&process, id, JobEvent::Cancel).unwrap();
+    world.sweep_until_clean(&process);
+    assert_eq!(staged(&world.job(id)), 0);
+}
+
+#[test]
+fn signing_out_does_not_stop_cleanup() {
+    let world = World::new();
+    let process = world.start(&renderer());
+    let id = world.enqueue(2);
+    process.wake.notify_one();
+    world.wait_for(id, JobState::AwaitingApproval);
+    world.signed_in.store(false, Ordering::SeqCst);
+
+    world.act(&process, id, JobEvent::Cancel).unwrap();
+    world.sweep_until_clean(&process);
+    assert_eq!(staged(&world.job(id)), 0);
+}
+
+#[test]
+fn uploads_are_deleted_from_the_bucket_they_went_to_after_settings_change() {
+    let world = World::new();
+    let process = world.start(&renderer());
+    let id = world.enqueue(2);
+    process.wake.notify_one();
+    world.wait_for(id, JobState::AwaitingApproval);
+    let elsewhere = Arc::new(FaultyStager::at(
+        MockStager::new(world.dir.path().join("other-bucket"), Duration::ZERO),
+        StagingTarget::R2 {
+            endpoint: "https://other.r2.cloudflarestorage.com".into(),
+            bucket: "other".into(),
+        },
+    ));
+    *world.staging_moved_to.lock().unwrap() = Some(elsewhere);
+
+    world.act(&process, id, JobEvent::Cancel).unwrap();
+    world.sweep_until_clean(&process);
+    assert_eq!(staged(&world.job(id)), 0);
 }

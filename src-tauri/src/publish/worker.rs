@@ -11,29 +11,29 @@ use tokio::sync::{Notify, Semaphore};
 use tokio::task::JoinSet;
 
 use super::jobs::{self, JobRow};
-use super::publisher::{ContainerStatus, ImageRole, PublishError, Publisher};
+use super::publisher::{
+    ApiErrorKind, ContainerStatus, ImageRole, PublishError, PublishResult, Publisher,
+};
 use super::render::Renderer;
 use super::stage::{Stager, staging_key};
 use super::{
     ContainerId, ItemProgress, JobEvent, JobProgress, JobState, MediaId, PublisherKind,
-    StagedAsset, next_state,
+    StagedAsset, StagingTarget, next_state,
 };
 use crate::db::Db;
 use crate::error::{AppError, AppResult};
 use crate::events::EventSink;
 use crate::ids::JobId;
 
-/// The staging bucket and Instagram account a job talks to.
-#[derive(Debug, Clone)]
-pub struct Backend {
-    pub stager: Arc<dyn Stager>,
-    pub publisher: Arc<dyn Publisher>,
-}
-
-/// Resolves the backend for a job's publisher kind each time it is needed, so new
-/// settings and tokens apply without restarting the worker.
+/// Resolves the staging bucket and Instagram account for a job's publisher kind each time
+/// they are needed, so new settings and tokens apply without restarting the worker.
 pub trait Backends: Send + Sync + std::fmt::Debug {
-    fn get(&self, kind: PublisherKind) -> AppResult<Backend>;
+    /// Where new uploads go. Never needs the Instagram sign-in, so uploads can be deleted
+    /// after a logout.
+    fn stager(&self, kind: PublisherKind) -> AppResult<Arc<dyn Stager>>;
+    /// Reaches the bucket an earlier upload went to, whatever the settings say now.
+    fn stager_at(&self, target: &StagingTarget) -> AppResult<Arc<dyn Stager>>;
+    fn publisher(&self, kind: PublisherKind) -> AppResult<Arc<dyn Publisher>>;
 }
 
 #[derive(Debug, Clone)]
@@ -120,11 +120,17 @@ enum Reuse {
     Recreate,
 }
 
-fn reuse(status: &ContainerStatus) -> Step<Reuse> {
+/// Instagram answers a container it no longer has (24 / 2207008) with an error, not a
+/// status, so that error means the same as `EXPIRED`.
+fn reuse(status: PublishResult<ContainerStatus>) -> Step<Reuse> {
     match status {
-        ContainerStatus::InProgress | ContainerStatus::Finished => Ok(Reuse::Keep),
-        ContainerStatus::Expired | ContainerStatus::Error(_) => Ok(Reuse::Recreate),
-        ContainerStatus::Published => Err(Stop::Failed(ALREADY_PUBLISHED.into())),
+        Ok(ContainerStatus::InProgress | ContainerStatus::Finished) => Ok(Reuse::Keep),
+        Ok(ContainerStatus::Expired | ContainerStatus::Error(_)) => Ok(Reuse::Recreate),
+        Err(PublishError::Api(err)) if err.kind == ApiErrorKind::ContainerExpired => {
+            Ok(Reuse::Recreate)
+        }
+        Ok(ContainerStatus::Published) => Err(Stop::Failed(ALREADY_PUBLISHED.into())),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -253,8 +259,8 @@ impl Worker {
             let Ok(job) = jobs::load(&self.inner.db.lock(), id) else {
                 continue;
             };
-            let confirmed = match self.inner.backends.get(job.publisher) {
-                Ok(backend) => instagram_confirms(&job, backend.publisher.as_ref()).await,
+            let confirmed = match self.inner.backends.publisher(job.publisher) {
+                Ok(publisher) => instagram_confirms(&job, publisher.as_ref()).await,
                 Err(_) => job.progress.media_id.is_some(),
             };
             if confirmed {
@@ -305,10 +311,16 @@ impl Worker {
             if !ids.is_empty() {
                 let worker = self.clone();
                 tokio::spawn(async move {
+                    let mut released = false;
                     for id in ids {
-                        worker.release_staging(id).await;
+                        released |= worker.release_staging(id).await;
                     }
                     drop(permit);
+                    // Leftovers recorded while this pass ran wait for the next pass. A pass
+                    // that deleted nothing waits for the tick instead of spinning.
+                    if released {
+                        worker.inner.wake.notify_one();
+                    }
                 });
             }
         }
@@ -334,14 +346,16 @@ impl Worker {
 
     /// Runs the preparation steps from wherever the job is until it awaits approval.
     async fn drive(&self, mut job: JobRow) -> Step {
-        let backend = self.inner.backends.get(job.publisher)?;
         loop {
             match job.state {
                 JobState::Rendering => self.render_all(&mut job).await?,
-                JobState::Staging => self.stage_all(&mut job, &backend.stager).await?,
+                JobState::Staging => {
+                    let stager = self.inner.backends.stager(job.publisher)?;
+                    self.stage_all(&mut job, &stager).await?;
+                }
                 JobState::Preparing => {
-                    self.prepare_containers(&mut job, &backend.publisher)
-                        .await?;
+                    let publisher = self.inner.backends.publisher(job.publisher)?;
+                    self.prepare_containers(&mut job, &publisher).await?;
                 }
                 _ => return Ok(()),
             }
@@ -448,35 +462,55 @@ impl Worker {
             .collect(job, &mut tasks, |item, asset| item.staged = Some(asset))
             .await;
         if matches!(result, Err(Stop::Superseded)) {
-            self.discard_uploads(job, &mut tasks, stager.as_ref()).await;
+            self.record_late_uploads(job, &mut tasks).await;
         }
         result
     }
 
-    /// The job was cancelled mid-upload. Lets in-flight uploads settle, then deletes
-    /// everything this run uploaded so nothing stays public.
-    async fn discard_uploads(
+    /// The job was cancelled mid-upload, so uploads that landed afterwards were never
+    /// recorded. Lets them settle and records them on the job, where cleanup finds them.
+    async fn record_late_uploads(
         &self,
         job: &JobRow,
         tasks: &mut JoinSet<(usize, AppResult<StagedAsset>)>,
-        stager: &dyn Stager,
     ) {
-        let mut assets: Vec<StagedAsset> = job
+        let mut late: Vec<(usize, StagedAsset)> = job
             .progress
             .items
             .iter()
-            .filter_map(|item| item.staged.clone())
+            .enumerate()
+            .filter_map(|(index, item)| item.staged.clone().map(|asset| (index, asset)))
             .collect();
         while let Some(joined) = tasks.join_next().await {
-            if let Ok((_, Ok(asset))) = joined {
-                assets.push(asset);
+            if let Ok((index, Ok(asset))) = joined {
+                late.push((index, asset));
             }
         }
-        for asset in &assets {
-            if let Err(err) = stager.delete(asset).await {
-                tracing::warn!(job = %job.id, key = %asset.key, %err, "could not delete staged upload");
+        let recorded = self.edit_staged(job.id, |items| {
+            for (index, asset) in late {
+                if let Some(item) = items.get_mut(index) {
+                    item.staged.get_or_insert(asset);
+                }
             }
+        });
+        match recorded {
+            Ok(saved) => {
+                self.emit(&saved);
+                self.inner.wake.notify_one();
+            }
+            Err(err) => tracing::warn!(job = %job.id, %err, "could not record late uploads"),
         }
+    }
+
+    /// Changes the staged entries of the job as stored now, whatever its state, in one
+    /// read-modify-write, so cleanup and late uploads never overwrite each other.
+    fn edit_staged(&self, id: JobId, edit: impl FnOnce(&mut [ItemProgress])) -> AppResult<JobRow> {
+        let conn = self.inner.db.lock();
+        let mut job = jobs::load(&conn, id)?;
+        edit(&mut job.progress.items);
+        let saved = jobs::save_progress(&conn, id, job.state, &job.progress);
+        drop(conn);
+        saved
     }
 
     async fn prepare_containers(&self, job: &mut JobRow, publisher: &Arc<dyn Publisher>) -> Step {
@@ -520,7 +554,7 @@ impl Worker {
     /// recreated child is stale too.
     async fn drop_stale_containers(&self, job: &mut JobRow, publisher: &dyn Publisher) -> Step {
         let parent_stale = match job.progress.container.clone() {
-            Some(parent) => reuse(&publisher.container_status(&parent).await?)? == Reuse::Recreate,
+            Some(parent) => reuse(publisher.container_status(&parent).await)? == Reuse::Recreate,
             None => false,
         };
         let mut changed = parent_stale;
@@ -529,7 +563,7 @@ impl Worker {
         }
         for item in &mut job.progress.items {
             if let Some(child) = item.container.clone()
-                && reuse(&publisher.container_status(&child).await?)? == Reuse::Recreate
+                && reuse(publisher.container_status(&child).await)? == Reuse::Recreate
             {
                 item.container = None;
                 job.progress.container = None;
@@ -630,8 +664,8 @@ impl Worker {
         if job.state != JobState::Approved {
             return Ok(());
         }
-        let backend = self.inner.backends.get(job.publisher)?;
-        let publisher = backend.publisher.as_ref();
+        let publisher = self.inner.backends.publisher(job.publisher)?;
+        let publisher = publisher.as_ref();
         let container = job
             .progress
             .container
@@ -716,28 +750,50 @@ impl Worker {
         Ok(())
     }
 
-    /// Deletes the public copies of a finished or cancelled job. Best effort: failures
-    /// are logged and the record is cleared either way.
-    async fn release_staging(&self, id: JobId) {
-        let Ok(mut job) = jobs::load(&self.inner.db.lock(), id) else {
-            return;
+    /// Deletes the public copies of a finished or cancelled job. An entry is forgotten
+    /// only once its object is gone; the rest stay recorded for the next pass. Returns
+    /// whether anything was deleted.
+    async fn release_staging(&self, id: JobId) -> bool {
+        let Ok(job) = jobs::load(&self.inner.db.lock(), id) else {
+            return false;
         };
-        match self.inner.backends.get(job.publisher) {
-            Ok(backend) => {
-                for asset in job.progress.items.iter().filter_map(|i| i.staged.as_ref()) {
-                    if let Err(err) = backend.stager.delete(asset).await {
-                        tracing::warn!(job = %id, key = %asset.key, %err, "could not delete staged upload");
-                    }
+        let mut gone = Vec::new();
+        for (index, item) in job.progress.items.iter().enumerate() {
+            let Some(asset) = &item.staged else {
+                continue;
+            };
+            let stager = match &asset.target {
+                Some(target) => self.inner.backends.stager_at(target),
+                None => self.inner.backends.stager(job.publisher),
+            };
+            let deleted = match stager {
+                Ok(stager) => stager.delete(asset).await,
+                Err(err) => Err(err),
+            };
+            match deleted {
+                Ok(()) => gone.push((index, asset.key.clone())),
+                Err(err) => {
+                    tracing::warn!(job = %id, key = %asset.key, %err, "could not delete staged upload");
                 }
             }
-            Err(err) => tracing::warn!(job = %id, %err, "cannot reach staging to clean up"),
         }
-        for item in &mut job.progress.items {
-            item.staged = None;
+        if gone.is_empty() {
+            return false;
         }
-        if let Err(err) = self.save(&job) {
-            tracing::warn!(job = %id, %err, "could not record staging cleanup");
+        let forgotten = self.edit_staged(id, |items| {
+            for (index, key) in &gone {
+                if let Some(item) = items.get_mut(*index)
+                    && item.staged.as_ref().is_some_and(|asset| asset.key == *key)
+                {
+                    item.staged = None;
+                }
+            }
+        });
+        match forgotten {
+            Ok(saved) => self.emit(&saved),
+            Err(err) => tracing::warn!(job = %id, %err, "could not record staging cleanup"),
         }
+        true
     }
 }
 

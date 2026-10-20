@@ -4,8 +4,8 @@ use wiremock::matchers::{method, path, query_param};
 use wiremock::{Mock, MockServer, Request, ResponseTemplate};
 
 use super::*;
-use crate::publish::secrets::Slot;
 use crate::publish::secrets::memory::MemoryStore;
+use crate::publish::secrets::{Slot, delete_token, save_token};
 
 const TOKEN: &str = "IGAAT-secret-token";
 
@@ -507,6 +507,61 @@ async fn refreshes_a_day_old_token_and_leaves_a_fresh_one_alone() {
     refresh_stored_token(&store, &http, &endpoints(&server), next_week)
         .await
         .unwrap();
+}
+
+/// Runs a refresh whose answer arrives only after `meanwhile` changed the stored sign-in,
+/// and returns what is stored afterwards.
+async fn refresh_racing(meanwhile: impl FnOnce(&MemoryStore)) -> Option<InstagramToken> {
+    let server = MockServer::start().await;
+    answer(
+        &server,
+        "GET",
+        "/refresh_access_token",
+        ResponseTemplate::new(200)
+            .set_delay(Duration::from_millis(200))
+            .set_body_json(json!({
+                "access_token": "renewed", "token_type": "bearer", "expires_in": 5_184_000
+            })),
+    )
+    .await;
+    let store = MemoryStore::default();
+    save_token(&store, &token()).unwrap();
+    let http = http_client().unwrap();
+    let endpoints = endpoints(&server);
+    let user = async {
+        loop {
+            let requests = server.received_requests().await.unwrap_or_default();
+            if !requests.is_empty() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        meanwhile(&store);
+    };
+    let (refreshed, ()) = tokio::join!(
+        refresh_stored_token(&store, &http, &endpoints, datetime!(2026-10-08 00:00 UTC)),
+        user
+    );
+    refreshed.unwrap();
+    load_token(&store).unwrap()
+}
+
+#[tokio::test]
+async fn a_refresh_answered_after_logout_does_not_sign_back_in() {
+    let stored = refresh_racing(|store| delete_token(store).unwrap()).await;
+    assert_eq!(stored, None);
+}
+
+#[tokio::test]
+async fn a_refresh_answered_after_reconnecting_keeps_the_new_account() {
+    let other = InstagramToken {
+        access_token: Secret::new("IGAAT-other-account".into()),
+        user_id: "2001".into(),
+        username: Some("other".into()),
+        ..token()
+    };
+    let stored = refresh_racing(|store| save_token(store, &other).unwrap()).await;
+    assert_eq!(stored, Some(other));
 }
 
 #[test]

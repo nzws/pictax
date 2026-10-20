@@ -17,7 +17,7 @@ use super::publisher::{
     ApiError, ApiErrorKind, ContainerStatus, ImageRole, PublishError, PublishResult, Publisher,
     Quota,
 };
-use super::secrets::{InstagramToken, Secret, SecretStore, load_token, save_token};
+use super::secrets::{InstagramToken, Secret, SecretStore, load_token, replace_token};
 use super::{BoxFuture, ContainerId, MediaId};
 use crate::error::{AppError, AppResult};
 use crate::settings::InstagramSettings;
@@ -522,7 +522,8 @@ pub async fn refresh(
     })
 }
 
-/// One maintenance pass: refreshes the stored token when Meta allows it.
+/// One maintenance pass: refreshes the stored token when Meta allows it. The answer is
+/// dropped if the user logged out or connected another account while it was in flight.
 pub async fn refresh_stored_token(
     store: &dyn SecretStore,
     http: &Client,
@@ -534,8 +535,11 @@ pub async fn refresh_stored_token(
     };
     if refresh_due(&token, now) {
         let fresh = refresh(http, endpoints, &token, now).await?;
-        save_token(store, &fresh)?;
-        tracing::info!(expires_at = %fresh.expires_at, "refreshed the Instagram token");
+        if replace_token(store, &token, &fresh)? {
+            tracing::info!(expires_at = %fresh.expires_at, "refreshed the Instagram token");
+        } else {
+            tracing::info!("the Instagram sign-in changed during a refresh; keeping the change");
+        }
     }
     Ok(())
 }
