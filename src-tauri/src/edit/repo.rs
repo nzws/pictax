@@ -96,6 +96,21 @@ pub fn photo_dimensions(conn: &Connection, photo_id: PhotoId) -> AppResult<(u32,
     }
 }
 
+/// Cache key covering both the recipe and the source file's current size and mtime, so
+/// replacing a source in place never serves a stale render.
+fn render_key(source: &Path, recipe: &EditRecipe) -> AppResult<String> {
+    let meta = std::fs::metadata(source)?;
+    let mtime = meta
+        .modified()?
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(&meta.len().to_le_bytes());
+    hasher.update(&mtime.to_le_bytes());
+    hasher.update(serde_json::to_string(recipe)?.as_bytes());
+    Ok(hasher.finalize().to_hex().to_string())
+}
+
 /// Renders the photo with its saved recipe at 1080 px wide in its own aspect, reusing an
 /// earlier render of the same recipe. Blocking; run it off the async runtime.
 pub fn export_photo(db: &Db, renders: &Path, photo_id: PhotoId) -> AppResult<PathBuf> {
@@ -103,7 +118,7 @@ pub fn export_photo(db: &Db, renders: &Path, photo_id: PhotoId) -> AppResult<Pat
         let conn = db.lock();
         (source_path(&conn, photo_id)?, load_recipe(&conn, photo_id)?)
     };
-    let key = blake3::hash(serde_json::to_string(&recipe)?.as_bytes()).to_hex();
+    let key = render_key(&source, &recipe)?;
     let out = renders.join(format!("{photo_id}-{key}.jpg"));
     if !out.exists() {
         let opts = RenderOptions {
@@ -229,5 +244,33 @@ mod tests {
         assert_ne!(second, first);
         let img = image::open(&second).unwrap();
         assert_eq!((img.width(), img.height()), (1080, 1440));
+    }
+
+    #[test]
+    fn replacing_the_source_invalidates_the_render() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("src.png");
+        image::RgbImage::from_pixel(800, 600, image::Rgb([90, 120, 200]))
+            .save(&source)
+            .unwrap();
+        let renders = dir.path().join("renders");
+        std::fs::create_dir(&renders).unwrap();
+        let db = Db::open_in_memory().unwrap();
+        let id = insert_photo(&db.lock(), source.to_str().unwrap(), "ready");
+
+        let first = export_photo(&db, &renders, id).unwrap();
+        image::RgbImage::from_pixel(800, 600, image::Rgb([200, 30, 30]))
+            .save(&source)
+            .unwrap();
+        let file = std::fs::File::options().write(true).open(&source).unwrap();
+        file.set_modified(std::time::SystemTime::now() + std::time::Duration::from_secs(5))
+            .unwrap();
+        let second = export_photo(&db, &renders, id).unwrap();
+        assert_ne!(second, first);
+        let px = image::open(&second).unwrap().to_rgb8().get_pixel(10, 10).0;
+        assert!(
+            px[0] > 150,
+            "render reflects the replaced source, got {px:?}"
+        );
     }
 }

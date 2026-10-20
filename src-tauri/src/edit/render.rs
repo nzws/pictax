@@ -19,6 +19,11 @@ use crate::library::PhotoFormat;
 /// Instagram's accepted output widths in pixels.
 pub const OUTPUT_WIDTHS: std::ops::RangeInclusive<u32> = 320..=1440;
 /// Instagram rejects images above 8 MB.
+/// Bounds on the output width/height ratio, so a degenerate crop can never ask for a
+/// gigapixel buffer. Instagram itself only accepts 0.8..=1.91.
+const MIN_OUTPUT_RATIO: f64 = 0.2;
+const MAX_OUTPUT_RATIO: f64 = 5.0;
+
 pub const MAX_JPEG_BYTES: usize = 8_000_000;
 const QUALITY_STEP: u8 = 5;
 
@@ -42,7 +47,7 @@ pub fn render(
         decode_edge(w, h, recipe, crop, opts.output_width)
     });
     let src = imaging::decode_upright(source, max_edge)?;
-    Ok(render_image(&src, recipe, target, opts.output_width))
+    render_image(&src, recipe, target, opts.output_width)
 }
 
 fn render_image(
@@ -50,7 +55,7 @@ fn render_image(
     recipe: &EditRecipe,
     target: Option<Aspect>,
     output_width: u32,
-) -> RgbImage {
+) -> AppResult<RgbImage> {
     let (w, h) = src.dimensions();
     let crop = effective_crop(recipe, w, h, target);
     let ratio = target.map_or_else(
@@ -60,6 +65,11 @@ fn render_image(
         },
         Aspect::ratio,
     );
+    if !(MIN_OUTPUT_RATIO..=MAX_OUTPUT_RATIO).contains(&ratio) {
+        return Err(AppError::Invalid(format!(
+            "crop aspect ratio {ratio:.3} is outside {MIN_OUTPUT_RATIO}..={MAX_OUTPUT_RATIO}"
+        )));
+    }
     let output_height = round_to_u32(f64::from(output_width) / ratio).max(1);
     let mapping = SourceMapping::new(w, h, recipe, crop, output_width, output_height);
     let mut out = RgbImage::from_fn(output_width, output_height, |x, y| {
@@ -67,7 +77,7 @@ fn render_image(
         image::Rgb(sample_bilinear(src, sx, sy))
     });
     ColorLut::new(&recipe.adjustments).apply_image(&mut out);
-    out
+    Ok(out)
 }
 
 /// The long edge to decode at so the crop still has about two source pixels per output
@@ -196,7 +206,7 @@ fn encode_within(img: &RgbImage, quality: u8, max_bytes: usize) -> AppResult<Vec
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::edit::Adjustments;
+    use crate::edit::{Adjustments, CropAspect};
 
     const RED: [u8; 3] = [220, 30, 30];
     const GREEN: [u8; 3] = [30, 200, 40];
@@ -343,6 +353,26 @@ mod tests {
         ));
         assert!(matches!(
             write_jpeg(&RgbImage::new(1441, 10), 90, &dir.path().join("x.jpg")),
+            Err(AppError::Invalid(_))
+        ));
+    }
+
+    #[test]
+    fn rejects_degenerate_crop_ratio_instead_of_allocating() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = quadrants(dir.path());
+        let recipe = EditRecipe {
+            aspect: CropAspect::Free,
+            crop: CropRect {
+                x: 0.0,
+                y: 0.0,
+                width: 0.05,
+                height: 1.0,
+            },
+            ..EditRecipe::default()
+        };
+        assert!(matches!(
+            render(&src, &recipe, None, &opts(1080)),
             Err(AppError::Invalid(_))
         ));
     }

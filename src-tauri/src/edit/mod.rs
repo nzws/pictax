@@ -134,6 +134,9 @@ impl Default for EditRecipe {
     }
 }
 
+/// Smallest crop edge as a fraction of the frame; anything thinner is not a usable photo.
+pub const MIN_CROP_FRACTION: f64 = 0.01;
+
 impl EditRecipe {
     /// Boundary check for recipes arriving over IPC or from the database.
     pub fn validate(&self) -> AppResult<()> {
@@ -148,8 +151,8 @@ impl EditRecipe {
             && in_range(a.temperature, -100.0, 100.0)
             && in_range(c.x, 0.0, 1.0)
             && in_range(c.y, 0.0, 1.0)
-            && c.width > 0.0
-            && c.height > 0.0
+            && c.width >= MIN_CROP_FRACTION
+            && c.height >= MIN_CROP_FRACTION
             && c.x + c.width <= 1.0 + 1e-9
             && c.y + c.height <= 1.0 + 1e-9;
         if ok {
@@ -178,6 +181,20 @@ mod tests {
                 x: 0.5,
                 y: 0.0,
                 width: 0.6,
+                height: 1.0,
+            },
+            ..EditRecipe::default()
+        };
+        assert!(recipe.validate().is_err());
+    }
+
+    #[test]
+    fn rejects_crop_thinner_than_minimum() {
+        let recipe = EditRecipe {
+            crop: CropRect {
+                x: 0.0,
+                y: 0.0,
+                width: 0.000_001,
                 height: 1.0,
             },
             ..EditRecipe::default()

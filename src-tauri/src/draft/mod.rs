@@ -81,17 +81,33 @@ pub struct ItemState {
     pub ready: bool,
 }
 
+fn is_tag_char(c: char) -> bool {
+    c.is_alphanumeric() || c == '_' || c == '.'
+}
+
+/// Counts `#tag` / `@name` occurrences. A tag starts at `prefix` when the previous char is
+/// not part of a word and the next one is, so `#a,#b` counts two and `a#b` counts none.
+fn count_tags(caption: &str, prefix: char) -> usize {
+    let chars: Vec<char> = caption.chars().collect();
+    chars
+        .iter()
+        .enumerate()
+        .filter(|&(i, &c)| {
+            let prev_ok = i == 0
+                || chars
+                    .get(i - 1)
+                    .is_none_or(|&p| !is_tag_char(p) && p != prefix);
+            let next_ok = chars.get(i + 1).is_some_and(|&n| is_tag_char(n));
+            c == prefix && prev_ok && next_ok
+        })
+        .count()
+}
+
 /// Everything that keeps a draft from being queued. A single photo is a valid post; two
 /// or more become a carousel.
 #[must_use]
 pub fn validate(caption: &str, items: &[ItemState]) -> Vec<DraftIssue> {
     let over = |max: usize, actual: usize| (actual > max).then(|| (to_u32(max), to_u32(actual)));
-    let count_prefixed = |prefix: char| {
-        caption
-            .split_whitespace()
-            .filter(|token| token.starts_with(prefix))
-            .count()
-    };
     let mut issues = Vec::new();
     if items.is_empty() {
         issues.push(DraftIssue::NoItems);
@@ -102,10 +118,10 @@ pub fn validate(caption: &str, items: &[ItemState]) -> Vec<DraftIssue> {
     if let Some((max, actual)) = over(limits::CAPTION_MAX_CHARS, caption.chars().count()) {
         issues.push(DraftIssue::CaptionTooLong { max, actual });
     }
-    if let Some((max, actual)) = over(limits::CAPTION_MAX_HASHTAGS, count_prefixed('#')) {
+    if let Some((max, actual)) = over(limits::CAPTION_MAX_HASHTAGS, count_tags(caption, '#')) {
         issues.push(DraftIssue::TooManyHashtags { max, actual });
     }
-    if let Some((max, actual)) = over(limits::CAPTION_MAX_MENTIONS, count_prefixed('@')) {
+    if let Some((max, actual)) = over(limits::CAPTION_MAX_MENTIONS, count_tags(caption, '@')) {
         issues.push(DraftIssue::TooManyMentions { max, actual });
     }
     issues.extend(items.iter().filter(|item| !item.ready).map(|item| {
@@ -263,5 +279,21 @@ mod tests {
     fn dedupe_keeps_first_occurrence_order() {
         let ids = [3, 1, 3, 2, 1].map(PhotoId);
         assert_eq!(dedupe(&ids), [3, 1, 2].map(PhotoId));
+    }
+
+    #[test]
+    fn counts_tags_separated_by_punctuation() {
+        assert_eq!(count_tags("#a,#b #c\n#d", '#'), 4);
+        assert_eq!(count_tags("mail a@b.com and @x.y, @z", '@'), 2);
+        assert_eq!(count_tags("a#b ## # #_ok", '#'), 1);
+        let caption: String = (1..=31)
+            .map(|i| format!("#t{i}"))
+            .collect::<Vec<_>>()
+            .join(",");
+        assert!(
+            validate(&caption, &[])
+                .iter()
+                .any(|i| matches!(i, DraftIssue::TooManyHashtags { actual: 31, .. }))
+        );
     }
 }
