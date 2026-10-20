@@ -29,10 +29,15 @@ pub fn load_recipe(conn: &Connection, photo_id: PhotoId) -> AppResult<EditRecipe
         )
         .optional()?
         .ok_or_else(|| not_found(photo_id))?;
+    parse_stored_recipe(json.as_deref())
+}
+
+/// Parses an `edit_recipe.recipe_json` value; a missing row means the default recipe.
+pub fn parse_stored_recipe(json: Option<&str>) -> AppResult<EditRecipe> {
     json.map_or_else(
         || Ok(EditRecipe::default()),
         |json| {
-            let recipe: EditRecipe = serde_json::from_str(&json)?;
+            let recipe: EditRecipe = serde_json::from_str(json)?;
             recipe.validate()?;
             Ok(recipe)
         },
