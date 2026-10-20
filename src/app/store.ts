@@ -61,6 +61,9 @@ export function sameScope(left: Scope, right: Scope): boolean {
   return JSON.stringify(left) === JSON.stringify(right);
 }
 
+/** Which help surface is open: the step-by-step guide, the shortcut list, or neither. */
+export type Help = 'closed' | 'guide' | 'shortcuts';
+
 export interface Lists {
   roots: LibraryRoot[];
   days: DaySummary[];
@@ -76,6 +79,7 @@ export interface AppState extends Lists {
   imports: Readonly<Record<number, ImportProgress>>;
   settingsOpen: boolean;
   queueOpen: boolean;
+  help: Help;
   navigate: (route: Route) => void;
   setScope: (scope: Scope) => void;
   setSelection: (selection: Selection) => void;
@@ -83,6 +87,7 @@ export interface AppState extends Lists {
   recordImport: (progress: ImportProgress) => void;
   setSettingsOpen: (open: boolean) => void;
   setQueueOpen: (open: boolean) => void;
+  setHelp: (help: Help) => void;
 }
 
 export type AppStore = StoreApi<AppState>;
@@ -95,6 +100,7 @@ export function createAppStore(): AppStore {
     imports: {},
     settingsOpen: false,
     queueOpen: false,
+    help: 'closed',
     roots: [],
     days: [],
     groups: [],
@@ -120,6 +126,9 @@ export function createAppStore(): AppStore {
     },
     setQueueOpen: (queueOpen) => {
       set({ queueOpen });
+    },
+    setHelp: (help) => {
+      set({ help });
     },
   }));
 }

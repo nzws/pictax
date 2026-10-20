@@ -73,12 +73,6 @@ const JUDGE = {
  * guide all read this table, so the keys a screen reacts to are the keys the help lists.
  */
 export const SHORTCUTS = {
-  global: {
-    title: '全体',
-    keys: {
-      help: { chords: ['?'], label: 'キーボードショートカット' },
-    },
-  },
   library: {
     title: 'ライブラリ',
     keys: {
@@ -108,6 +102,12 @@ export const SHORTCUTS = {
       undo: { chords: ['mod+z'], label: '取り消す' },
       redo: { chords: ['mod+shift+z'], label: 'やり直す' },
       back: { chords: ['Escape'], label: '戻る' },
+    },
+  },
+  global: {
+    title: 'すべての画面',
+    keys: {
+      help: { chords: ['?'], label: 'キーボードショートカット' },
     },
   },
 } as const satisfies Record<string, ShortcutScreen>;
