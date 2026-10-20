@@ -12,8 +12,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use image::imageops;
-use time::OffsetDateTime;
 use time::macros::format_description;
+use time::{OffsetDateTime, UtcOffset};
 
 use crate::error::AppResult;
 use crate::events::{AppEvent, EventSink};
@@ -23,7 +23,7 @@ use crate::imaging::decode_upright;
 use crate::library::exif::{self as exif_meta, ExifMeta};
 use crate::library::features::{dhash, dhash_to_hex, sharpness};
 use crate::library::repo::{self, AnalyzedPhoto, KnownFile, PendingPhoto, ScannedFile};
-use crate::library::scan::{self, FoundFile};
+use crate::library::scan::{self, Scan};
 use crate::library::thumbs::{self, THUMB_EDGE, thumb_path};
 use crate::library::{ImportProgress, ImportState, LibraryRoot, PhotoFormat};
 use crate::state::AppState;
@@ -113,6 +113,31 @@ pub fn spawn_import(state: &AppState, root: &LibraryRoot) -> AppResult<()> {
     Ok(())
 }
 
+/// Stops any import of the root, forgets the root and its photos, then deletes cached
+/// proxies no remaining photo uses. Source files are never touched.
+pub fn remove_root(state: &AppState, root_id: RootId) -> AppResult<()> {
+    state.imports.cancel(root_id);
+    let removed = repo::remove_root(&mut state.db.lock(), root_id)?;
+    state.events.emit(AppEvent::PhotosChanged {
+        photo_ids: removed.photo_ids,
+    });
+    state.events.emit(AppEvent::GroupsChanged);
+    for fingerprint in &removed.orphaned_fingerprints {
+        thumbs::remove_cached(&state.paths.thumbs, &state.paths.previews, fingerprint);
+    }
+    Ok(())
+}
+
+/// Restarts every import that a crash or quit cut short. Safe to call any time, since an
+/// import of an up-to-date root only rescans it.
+pub fn resume_interrupted(state: &AppState) -> AppResult<()> {
+    let roots = repo::roots_to_resume(&state.db.lock())?;
+    for root in &roots {
+        spawn_import(state, root)?;
+    }
+    Ok(())
+}
+
 /// Runs a whole import synchronously and returns the final progress.
 pub fn run_import(
     state: &AppState,
@@ -120,9 +145,26 @@ pub fn run_import(
     root_path: &Path,
 ) -> AppResult<ImportProgress> {
     let root = ticket.root;
-    let found = scan::discover(root_path);
+    let scan = match scan::discover(root_path) {
+        Ok(scan) => scan,
+        Err(err) => {
+            state.events.emit(AppEvent::ImportProgress {
+                progress: ImportProgress {
+                    root_id: root,
+                    discovered: 0,
+                    processed: 0,
+                    failed: 0,
+                    done: true,
+                    error: Some(format!("cannot read {}: {err}", root_path.display())),
+                },
+            });
+            return Err(err.into());
+        }
+    };
+    let found = &scan.files;
+    repo::mark_import_started(&state.db.lock(), root)?;
     let known = repo::known_files(&state.db.lock(), root)?;
-    let plan = plan_scan(&found, &known, &state.paths.thumbs);
+    let plan = plan_scan(&scan, &known, &state.paths.thumbs);
     let touched = repo::apply_scan(&mut state.db.lock(), root, &plan.scanned, &plan.missing)?;
     for chunk in touched.chunks(CHANGED_IDS_CHUNK) {
         state.events.emit(AppEvent::PhotosChanged {
@@ -137,6 +179,7 @@ pub fn run_import(
         processed: count(found.len().saturating_sub(pending.len())),
         failed: 0,
         done: false,
+        error: None,
     };
     state.events.emit(AppEvent::ImportProgress {
         progress: progress.clone(),
@@ -145,6 +188,9 @@ pub fn run_import(
     analyze_all(state, ticket, &pending, &mut progress);
 
     groups::regroup_with_saved_settings(&mut state.db.lock())?;
+    if !ticket.is_cancelled() {
+        repo::mark_import_completed(&state.db.lock(), root)?;
+    }
     state.events.emit(AppEvent::GroupsChanged);
     progress.done = true;
     state.events.emit(AppEvent::ImportProgress {
@@ -165,9 +211,10 @@ struct ScanPlan {
 
 /// Decides which files need (re)recording. A file is current when its size and mtime are
 /// unchanged and its last outcome still stands; a ready photo also needs its thumbnail.
-fn plan_scan(found: &[FoundFile], known: &HashMap<PathBuf, KnownFile>, thumbs: &Path) -> ScanPlan {
+/// A known file is missing only when the scan proves it gone.
+fn plan_scan(scan: &Scan, known: &HashMap<PathBuf, KnownFile>, thumbs: &Path) -> ScanPlan {
     let mut plan = ScanPlan::default();
-    for file in found {
+    for file in &scan.files {
         let current = known.get(&file.path).is_some_and(|k| {
             k.size == file.size
                 && k.mtime_ms == file.mtime_ms
@@ -180,27 +227,26 @@ fn plan_scan(found: &[FoundFile], known: &HashMap<PathBuf, KnownFile>, thumbs: &
         if current {
             continue;
         }
-        let (fingerprint, state) = match scan::fingerprint(&file.path, file.size) {
-            Ok(fp) if file.format == PhotoFormat::Unknown => (fp, ImportState::Unsupported),
-            Ok(fp) => (fp, ImportState::Pending),
-            Err(err) => {
-                tracing::warn!(%err, path = %file.path.display(), "cannot read file");
-                (String::new(), ImportState::Failed)
-            }
-        };
         plan.scanned.push(ScannedFile {
             path: file.path.clone(),
             size: file.size,
             mtime_ms: file.mtime_ms,
-            fingerprint,
             format: file.format,
-            state,
+            state: if file.format == PhotoFormat::Unknown {
+                ImportState::Unsupported
+            } else {
+                ImportState::Pending
+            },
         });
     }
-    let present: HashSet<&Path> = found.iter().map(|f| f.path.as_path()).collect();
+    let present: HashSet<&Path> = scan.files.iter().map(|f| f.path.as_path()).collect();
     plan.missing = known
         .iter()
-        .filter(|(path, k)| k.state != ImportState::Missing && !present.contains(path.as_path()))
+        .filter(|(path, k)| {
+            k.state != ImportState::Missing
+                && !present.contains(path.as_path())
+                && scan.confirms_absent(path)
+        })
         .map(|(path, _)| path.clone())
         .collect();
     plan.missing.sort();
@@ -266,11 +312,13 @@ fn analyze_all(
                     let Some(photo) = pending.get(next.fetch_add(1, Ordering::Relaxed)) else {
                         break;
                     };
-                    let ok = store_outcome(state, photo.id, &analyze(photo, &state.paths.thumbs));
-                    reporter
-                        .lock()
-                        .unwrap_or_else(PoisonError::into_inner)
-                        .record(photo.id, ok);
+                    let outcome = analyze(photo, &state.paths.thumbs);
+                    if let Some(ok) = store_outcome(state, photo, &outcome) {
+                        reporter
+                            .lock()
+                            .unwrap_or_else(PoisonError::into_inner)
+                            .record(photo.id, ok);
+                    }
                 }
             });
         }
@@ -282,27 +330,38 @@ fn analyze_all(
     *progress = reporter.progress;
 }
 
-fn store_outcome(state: &AppState, id: PhotoId, outcome: &AppResult<AnalyzedPhoto>) -> bool {
+/// Returns whether the photo ended up ready, or `None` when the row it was analysed from
+/// is gone or has changed since, so the outcome no longer applies to anything.
+fn store_outcome(
+    state: &AppState,
+    pending: &PendingPhoto,
+    outcome: &AppResult<AnalyzedPhoto>,
+) -> Option<bool> {
     let stored = match outcome {
-        Ok(photo) => repo::record_ready(&state.db.lock(), id, photo),
-        Err(err) => repo::record_failure(&state.db.lock(), id, &err.to_string()),
+        Ok(photo) => repo::record_ready(&state.db.lock(), pending, photo),
+        Err(err) => repo::record_failure(&state.db.lock(), pending, &err.to_string()),
     };
-    if let Err(err) = stored {
-        tracing::warn!(%err, %id, "cannot record import result");
-        return false;
+    match stored {
+        Ok(true) => Some(outcome.is_ok()),
+        Ok(false) => None,
+        Err(err) => {
+            tracing::warn!(%err, id = %pending.id, "cannot record import result");
+            Some(false)
+        }
     }
-    outcome.is_ok()
 }
 
-/// Reads metadata, writes the thumbnail and computes similarity signals for one photo.
-/// Only reads the source file.
+/// Fingerprints the content, reads metadata, writes the thumbnail and computes similarity
+/// signals for one photo. Only reads the source file.
 fn analyze(photo: &PendingPhoto, thumbs_dir: &Path) -> AppResult<AnalyzedPhoto> {
+    let fingerprint = scan::fingerprint(&photo.path)?;
     let meta = exif_meta::read(&photo.path).unwrap_or_default();
     let image = decode_upright(&photo.path, Some(THUMB_EDGE))?;
-    thumbs::write_thumb(&image, thumbs_dir, &photo.fingerprint)?;
+    thumbs::write_thumb(&image, thumbs_dir, &fingerprint)?;
     let gray = imageops::grayscale(&image);
     let (width, height) = upright_size(&photo.path, &meta).unzip();
     Ok(AnalyzedPhoto {
+        fingerprint,
         width,
         height,
         shot_at: meta.shot_at.clone().or_else(|| mtime_text(photo.mtime_ms)),
@@ -323,12 +382,21 @@ fn upright_size(path: &Path, meta: &ExifMeta) -> Option<(u32, u32)> {
     Some(if meta.swaps_axes() { (h, w) } else { (w, h) })
 }
 
-/// Falls back to the file's modification time, in UTC since the camera's zone is unknown.
+/// Falls back to the file's modification time in this Mac's zone at that instant, so the
+/// photo lands on the day the user saw. UTC only if the zone cannot be read.
 fn mtime_text(mtime_ms: i64) -> Option<String> {
-    OffsetDateTime::from_unix_timestamp_nanos(i128::from(mtime_ms) * 1_000_000)
-        .ok()?
+    let utc = OffsetDateTime::from_unix_timestamp_nanos(i128::from(mtime_ms) * 1_000_000).ok()?;
+    let offset = UtcOffset::local_offset_at(utc).unwrap_or_else(|err| {
+        tracing::warn!(%err, "local time zone unknown; dating by UTC");
+        UtcOffset::UTC
+    });
+    local_text(utc, offset)
+}
+
+fn local_text(utc: OffsetDateTime, offset: UtcOffset) -> Option<String> {
+    utc.to_offset(offset)
         .format(format_description!(
-            "[year]-[month]-[day]T[hour]:[minute]:[second]Z"
+            "[year]-[month]-[day]T[hour]:[minute]:[second][offset_hour sign:mandatory]:[offset_minute]"
         ))
         .ok()
 }
@@ -341,6 +409,7 @@ mod tests {
 
     use super::*;
     use crate::db::Db;
+    use crate::error::AppError;
     use crate::events::RecordingSink;
     use crate::grouping::GroupSummary;
     use crate::library::exif::test_support::{ExifSpec, jpeg_with_exif};
@@ -520,12 +589,7 @@ mod tests {
         );
         let detail = repo::get_photo(&h.state.db.lock(), &h.state.paths.thumbs, first.id).unwrap();
         assert_eq!(detail.camera.as_deref(), Some("FUJIFILM X-T5"));
-        assert!(
-            h.photo_named("screenshot.png")
-                .shot_at
-                .unwrap()
-                .ends_with('Z')
-        );
+        assert!(h.photo_named("screenshot.png").shot_at.is_some());
 
         let groups = h.groups();
         let sizes: Vec<(u32, Option<&str>)> = groups
@@ -626,7 +690,7 @@ mod tests {
                 &[a, PhotoId(999)],
                 PickStatus::Rejected
             ),
-            Err(crate::error::AppError::NotFound(_))
+            Err(AppError::NotFound(_))
         ));
         assert_eq!(
             h.photo_named("a.jpg").status,
@@ -653,9 +717,256 @@ mod tests {
         assert_eq!(again.id, h.root.id, "adding the same folder is idempotent");
 
         let removed = repo::remove_root(&mut h.state.db.lock(), h.root.id).unwrap();
-        assert_eq!(removed.len(), 2);
+        assert_eq!(removed.photo_ids.len(), 2);
         assert!(h.photos().is_empty());
         assert!(h.groups().is_empty());
+    }
+
+    fn scan_only(state: &AppState, root: &LibraryRoot) {
+        let found = scan::discover(Path::new(&root.path)).unwrap();
+        let known = repo::known_files(&state.db.lock(), root.id).unwrap();
+        let plan = plan_scan(&found, &known, &state.paths.thumbs);
+        repo::apply_scan(&mut state.db.lock(), root.id, &plan.scanned, &plan.missing).unwrap();
+    }
+
+    #[test]
+    fn a_cancelled_worker_cannot_overwrite_another_photo() {
+        let h = Harness::new();
+        h.write("old.jpg", &shot_jpeg(0, 0));
+        scan_only(&h.state, &h.root);
+        let stale = repo::pending_photos(&h.state.db.lock(), h.root.id)
+            .unwrap()
+            .remove(0);
+        repo::remove_root(&mut h.state.db.lock(), h.root.id).unwrap();
+
+        let other = tempfile::tempdir().unwrap();
+        std::fs::write(other.path().join("new.jpg"), shot_jpeg(1, 0)).unwrap();
+        let root = repo::add_root(&h.state.db.lock(), other.path().to_str().unwrap()).unwrap();
+        scan_only(&h.state, &root);
+        let fresh = h.photo_named("new.jpg");
+        assert_ne!(fresh.id, stale.id, "photo ids are never reused");
+
+        let late = AnalyzedPhoto {
+            camera: Some("stale worker".to_owned()),
+            ..AnalyzedPhoto::default()
+        };
+        store_outcome(&h.state, &stale, &Ok(late));
+        store_outcome(&h.state, &stale, &Err(AppError::Invalid("late".to_owned())));
+
+        let detail = repo::get_photo(&h.state.db.lock(), &h.state.paths.thumbs, fresh.id).unwrap();
+        assert_eq!(detail.summary.import_state, ImportState::Pending);
+        assert_eq!((detail.camera, detail.import_error), (None, None));
+    }
+
+    #[test]
+    fn a_stale_outcome_for_a_reused_id_is_dropped() {
+        let h = Harness::new();
+        h.write("a.jpg", &shot_jpeg(0, 0));
+        scan_only(&h.state, &h.root);
+        let mut stale = repo::pending_photos(&h.state.db.lock(), h.root.id)
+            .unwrap()
+            .remove(0);
+        stale.path = h.library.path().join("someone-else.jpg");
+
+        store_outcome(&h.state, &stale, &Ok(AnalyzedPhoto::default()));
+
+        assert_eq!(h.photo_named("a.jpg").import_state, ImportState::Pending);
+    }
+
+    #[test]
+    fn removing_a_root_deletes_proxies_no_other_photo_uses() {
+        let h = Harness::new();
+        h.write("own.jpg", &shot_jpeg(0, 0));
+        h.write("shared.jpg", &shot_jpeg(1, 0));
+        h.import();
+        let other = tempfile::tempdir().unwrap();
+        std::fs::write(other.path().join("copy.jpg"), shot_jpeg(1, 0)).unwrap();
+        let other_root =
+            repo::add_root(&h.state.db.lock(), other.path().to_str().unwrap()).unwrap();
+        let ticket = h.state.imports.begin(other_root.id).unwrap();
+        run_import(&h.state, &ticket, other.path()).unwrap();
+        drop(ticket);
+
+        let proxies = |name: &str| {
+            let id = h.photo_named(name).id;
+            let (source, fp) = repo::photo_source(&h.state.db.lock(), id).unwrap();
+            let preview = thumbs::ensure_preview(&h.state.paths.previews, &source, &fp).unwrap();
+            (thumb_path(&h.state.paths.thumbs, &fp), preview)
+        };
+        let own = proxies("own.jpg");
+        let shared = proxies("shared.jpg");
+        assert_eq!(shared, proxies("copy.jpg"), "same content, same proxies");
+
+        remove_root(&h.state, h.root.id).unwrap();
+
+        assert!(!own.0.exists() && !own.1.exists(), "own proxies deleted");
+        assert!(
+            shared.0.exists() && shared.1.exists(),
+            "copy.jpg still uses them"
+        );
+    }
+
+    #[test]
+    fn an_undated_photo_is_dated_by_its_local_modification_time() {
+        let h = Harness::new();
+        let path = h.library.path().join("screenshot.png");
+        RgbImage::from_pixel(40, 30, image::Rgb([1, 2, 3]))
+            .save(&path)
+            .unwrap();
+        let utc = time::macros::datetime!(2026-10-03 20:30:00 UTC);
+        std::fs::File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(utc.into())
+            .unwrap();
+
+        h.import();
+
+        let local = utc.to_offset(UtcOffset::local_offset_at(utc).unwrap());
+        let expected = local
+            .format(format_description!(
+                "[year]-[month]-[day]T[hour]:[minute]:[second][offset_hour sign:mandatory]:[offset_minute]"
+            ))
+            .unwrap();
+        let shot_at = h.photo_named("screenshot.png").shot_at.unwrap();
+        assert_eq!(shot_at, expected);
+        let days = repo::list_days(&h.state.db.lock()).unwrap();
+        assert_eq!(days[0].day, local.date().to_string());
+    }
+
+    #[test]
+    fn local_mtime_text_carries_the_offset_and_local_day() {
+        let utc = time::macros::datetime!(2026-10-03 20:30:00 UTC);
+        assert_eq!(
+            local_text(utc, time::macros::offset!(+9)).as_deref(),
+            Some("2026-10-04T05:30:00+09:00")
+        );
+        assert_eq!(
+            local_text(utc, UtcOffset::UTC).as_deref(),
+            Some("2026-10-03T20:30:00+00:00")
+        );
+    }
+
+    fn to_resume(h: &Harness) -> Vec<RootId> {
+        repo::roots_to_resume(&h.state.db.lock())
+            .unwrap()
+            .into_iter()
+            .map(|r| r.id)
+            .collect()
+    }
+
+    #[test]
+    fn an_interrupted_import_resumes_at_startup() {
+        let h = Harness::new();
+        h.write("a.jpg", &shot_jpeg(0, 0));
+        h.write("b.jpg", &shot_jpeg(0, 1));
+        assert_eq!(to_resume(&h), vec![h.root.id], "added but never imported");
+
+        scan_only(&h.state, &h.root);
+        assert_eq!(
+            to_resume(&h),
+            vec![h.root.id],
+            "crashed with pending photos"
+        );
+
+        h.import();
+        assert_eq!(to_resume(&h), Vec::<RootId>::new());
+        assert!(
+            h.photos()
+                .iter()
+                .all(|p| p.import_state == ImportState::Ready && p.group_id.is_some())
+        );
+
+        let ticket = h.state.imports.begin(h.root.id).unwrap();
+        h.state.imports.cancel(h.root.id);
+        run_import(&h.state, &ticket, h.library.path()).unwrap();
+        drop(ticket);
+        assert_eq!(to_resume(&h), vec![h.root.id], "stopped before finishing");
+
+        h.import();
+        assert_eq!(to_resume(&h), Vec::<RootId>::new());
+    }
+
+    #[test]
+    fn a_change_past_the_first_bytes_gets_new_cached_proxies() {
+        let h = Harness::new();
+        let mut bytes = shot_jpeg(0, 0);
+        bytes.resize(200 * 1024, 0);
+        let path = h.write("a.jpg", &bytes);
+        h.import();
+        let id = h.photo_named("a.jpg").id;
+        let (_, before) = repo::photo_source(&h.state.db.lock(), id).unwrap();
+
+        bytes[150 * 1024] = 1;
+        std::fs::write(&path, &bytes).unwrap();
+        let later = std::fs::metadata(&path).unwrap().modified().unwrap() + Duration::from_secs(2);
+        std::fs::File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(later)
+            .unwrap();
+        h.import();
+
+        let (_, after) = repo::photo_source(&h.state.db.lock(), id).unwrap();
+        assert_ne!(after, before);
+        assert!(thumb_path(&h.state.paths.thumbs, &after).exists());
+    }
+
+    fn set_mode(path: &Path, mode: u32) {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+    }
+
+    #[test]
+    fn an_unreadable_folder_does_not_mark_its_photos_missing() {
+        let h = Harness::new();
+        h.write("a.jpg", &shot_jpeg(0, 0));
+        let locked = h.write("day1/b.jpg", &shot_jpeg(0, 1));
+        h.import();
+
+        let dir = locked.parent().unwrap();
+        set_mode(dir, 0o000);
+        h.import();
+        set_mode(dir, 0o755);
+
+        assert_eq!(h.photo_named("b.jpg").import_state, ImportState::Ready);
+    }
+
+    #[test]
+    fn a_deleted_folder_marks_its_photos_missing() {
+        let h = Harness::new();
+        h.write("a.jpg", &shot_jpeg(0, 0));
+        let gone = h.write("day1/deep/b.jpg", &shot_jpeg(0, 1));
+        h.import();
+
+        std::fs::remove_dir_all(gone.parent().unwrap().parent().unwrap()).unwrap();
+        h.import();
+
+        assert_eq!(h.photo_named("b.jpg").import_state, ImportState::Missing);
+        assert_eq!(h.photo_named("a.jpg").import_state, ImportState::Ready);
+    }
+
+    #[test]
+    fn an_unavailable_root_fails_without_touching_its_photos() {
+        let h = Harness::new();
+        h.write("a.jpg", &shot_jpeg(0, 0));
+        h.import();
+        h.sink.take();
+
+        let unplugged = h.library.path().with_extension("unplugged");
+        std::fs::rename(h.library.path(), &unplugged).unwrap();
+        let ticket = h.state.imports.begin(h.root.id).unwrap();
+        let result = run_import(&h.state, &ticket, h.library.path());
+        std::fs::rename(&unplugged, h.library.path()).unwrap();
+
+        assert!(result.is_err());
+        assert_eq!(h.photo_named("a.jpg").import_state, ImportState::Ready);
+        assert!(matches!(
+            h.sink.take().as_slice(),
+            [AppEvent::ImportProgress { progress }] if progress.done && progress.error.is_some()
+        ));
     }
 
     #[test]

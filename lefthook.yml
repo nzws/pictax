@@ -3,7 +3,7 @@ pre-commit:
   commands:
     format:
       glob: '*.{ts,tsx,js,json,css,md,html,yml,yaml}'
-      run: pnpm exec oxfmt --check {staged_files}
+      run: pnpm exec oxfmt --check --no-error-on-unmatched-pattern {staged_files}
     lint:
       glob: '*.{ts,tsx}'
       run: pnpm exec oxlint --no-error-on-unmatched-pattern {staged_files}

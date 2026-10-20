@@ -1,6 +1,6 @@
 //! SQL for library roots and photos.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use rusqlite::{Connection, OptionalExtension, Row, params};
@@ -31,11 +31,25 @@ fn root_from_row(row: &Row<'_>) -> rusqlite::Result<LibraryRoot> {
     })
 }
 
-/// Registers `path` as a root, or returns the existing root with that path.
+/// Registers `path` as a root, or returns the existing root with that path. A photo
+/// belongs to exactly one root, so a folder inside or around an existing root is
+/// rejected. `path` must be canonical, as stored paths are.
 pub fn add_root(conn: &Connection, path: &str) -> AppResult<LibraryRoot> {
-    let now = OffsetDateTime::now_utc()
-        .format(&Rfc3339)
-        .map_err(|err| AppError::Invalid(err.to_string()))?;
+    let new = Path::new(path);
+    for root in list_roots(conn)? {
+        let existing = Path::new(&root.path);
+        if existing == new {
+            return Ok(root);
+        }
+        if new.starts_with(existing) || existing.starts_with(new) {
+            return Err(AppError::Invalid(format!(
+                "{path} overlaps the library folder {}. A photo can belong to only one \
+                 library folder, so remove that folder first or choose one outside it.",
+                root.path
+            )));
+        }
+    }
+    let now = now_text()?;
     conn.execute(
         "INSERT INTO library_root (path, added_at) VALUES (?1, ?2) ON CONFLICT (path) DO NOTHING",
         (path, now),
@@ -65,20 +79,82 @@ pub fn list_roots(conn: &Connection) -> AppResult<Vec<LibraryRoot>> {
     Ok(roots)
 }
 
+/// Roots whose last import did not finish, or that still hold photos awaiting analysis.
+pub fn roots_to_resume(conn: &Connection) -> AppResult<Vec<LibraryRoot>> {
+    let mut stmt = conn.prepare(&format!(
+        "{ROOT_SELECT}
+         WHERE r.last_import_completed_at IS NULL
+           OR EXISTS (SELECT 1 FROM photo p
+                      WHERE p.root_id = r.id AND p.import_state = 'pending')
+         ORDER BY r.path"
+    ))?;
+    let roots = stmt
+        .query_map([], root_from_row)?
+        .collect::<Result<_, _>>()?;
+    Ok(roots)
+}
+
+/// Clears the completion mark before an import changes anything, so a crash part way
+/// leaves the root marked for resuming.
+pub fn mark_import_started(conn: &Connection, root: RootId) -> AppResult<()> {
+    conn.execute(
+        "UPDATE library_root SET last_import_completed_at = NULL WHERE id = ?1",
+        [root],
+    )?;
+    Ok(())
+}
+
+pub fn mark_import_completed(conn: &Connection, root: RootId) -> AppResult<()> {
+    conn.execute(
+        "UPDATE library_root SET last_import_completed_at = ?2 WHERE id = ?1",
+        params![root, now_text()?],
+    )?;
+    Ok(())
+}
+
+fn now_text() -> AppResult<String> {
+    OffsetDateTime::now_utc()
+        .format(&Rfc3339)
+        .map_err(|err| AppError::Invalid(err.to_string()))
+}
+
+#[derive(Debug, Default)]
+pub struct RemovedRoot {
+    pub photo_ids: Vec<PhotoId>,
+    /// Fingerprints of removed photos that no remaining photo shares, whose cached
+    /// proxies can go.
+    pub orphaned_fingerprints: Vec<String>,
+}
+
 /// Deletes a root and, through the foreign key cascade, its photos, then any group left
-/// empty. Returns the ids of the photos that went with it.
-pub fn remove_root(conn: &mut Connection, id: RootId) -> AppResult<Vec<PhotoId>> {
+/// empty.
+pub fn remove_root(conn: &mut Connection, id: RootId) -> AppResult<RemovedRoot> {
     let tx = conn.transaction()?;
-    let photo_ids = tx
-        .prepare("SELECT id FROM photo WHERE root_id = ?1")?
-        .query_map([id], |row| row.get(0))?
-        .collect::<Result<Vec<PhotoId>, _>>()?;
+    let removed: Vec<(PhotoId, String)> = tx
+        .prepare("SELECT id, fingerprint FROM photo WHERE root_id = ?1")?
+        .query_map([id], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<Result<_, _>>()?;
     if tx.execute("DELETE FROM library_root WHERE id = ?1", [id])? == 0 {
         return Err(AppError::NotFound(format!("library root {id}")));
     }
     groups::prune_empty(&tx)?;
+    let remaining: HashSet<String> = tx
+        .prepare("SELECT DISTINCT fingerprint FROM photo")?
+        .query_map([], |row| row.get(0))?
+        .collect::<Result<_, _>>()?;
     tx.commit()?;
-    Ok(photo_ids)
+    let mut orphaned: Vec<String> = removed
+        .iter()
+        .map(|(_, fp)| fp)
+        .filter(|fp| !fp.is_empty() && !remaining.contains(*fp))
+        .cloned()
+        .collect();
+    orphaned.sort();
+    orphaned.dedup();
+    Ok(RemovedRoot {
+        photo_ids: removed.into_iter().map(|(id, _)| id).collect(),
+        orphaned_fingerprints: orphaned,
+    })
 }
 
 /// What the database knows about a file from the previous scan.
@@ -112,19 +188,18 @@ pub fn known_files(conn: &Connection, root: RootId) -> AppResult<HashMap<PathBuf
 }
 
 /// A new or changed file to (re)record. Unchanged metadata such as status, rating and group
-/// survive the upsert.
+/// survive the upsert. Its fingerprint is cleared until analysis hashes the new content.
 #[derive(Debug, Clone)]
 pub struct ScannedFile {
     pub path: PathBuf,
     pub size: i64,
     pub mtime_ms: i64,
-    pub fingerprint: String,
     pub format: PhotoFormat,
     pub state: ImportState,
 }
 
-/// Applies one scan: upserts `scanned` and marks `missing` paths. Returns the ids of every
-/// row it touched.
+/// Applies one scan of `root`: upserts `scanned` and marks `missing` paths. A row owned by
+/// another root is left alone. Returns the ids of every row it touched.
 pub fn apply_scan(
     conn: &mut Connection,
     root: RootId,
@@ -137,38 +212,41 @@ pub fn apply_scan(
         let mut upsert = tx.prepare(
             "INSERT INTO photo
                (root_id, source_path, file_size, mtime_ms, fingerprint, format, import_state)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+             VALUES (?1, ?2, ?3, ?4, '', ?5, ?6)
              ON CONFLICT (source_path) DO UPDATE SET
-               root_id = excluded.root_id,
                file_size = excluded.file_size,
                mtime_ms = excluded.mtime_ms,
                fingerprint = excluded.fingerprint,
                format = excluded.format,
                import_state = excluded.import_state,
                import_error = NULL
+             WHERE photo.root_id = excluded.root_id
              RETURNING id",
         )?;
         for file in scanned {
-            touched.push(upsert.query_row(
-                params![
-                    root,
-                    path_text(&file.path)?,
-                    file.size,
-                    file.mtime_ms,
-                    file.fingerprint,
-                    file.format,
-                    file.state,
-                ],
-                |row| row.get(0),
-            )?);
+            let id: Option<PhotoId> = upsert
+                .query_row(
+                    params![
+                        root,
+                        path_text(&file.path)?,
+                        file.size,
+                        file.mtime_ms,
+                        file.format,
+                        file.state,
+                    ],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            touched.extend(id);
         }
         let mut mark = tx.prepare(
             "UPDATE photo SET import_state = 'missing'
-             WHERE source_path = ?1 AND import_state != 'missing' RETURNING id",
+             WHERE source_path = ?1 AND root_id = ?2 AND import_state != 'missing'
+             RETURNING id",
         )?;
         for path in missing {
             if let Some(id) = mark
-                .query_row([path_text(path)?], |row| row.get(0))
+                .query_row(params![path_text(path)?, root], |row| row.get(0))
                 .optional()?
             {
                 touched.push(id);
@@ -184,18 +262,19 @@ fn path_text(path: &Path) -> AppResult<&str> {
         .ok_or_else(|| AppError::Invalid(format!("path is not UTF-8: {}", path.display())))
 }
 
-/// A photo waiting for metadata and a thumbnail.
+/// A photo waiting for its fingerprint, metadata and thumbnail, identified by the file
+/// version the scan recorded.
 #[derive(Debug, Clone)]
 pub struct PendingPhoto {
     pub id: PhotoId,
     pub path: PathBuf,
+    pub size: i64,
     pub mtime_ms: i64,
-    pub fingerprint: String,
 }
 
 pub fn pending_photos(conn: &Connection, root: RootId) -> AppResult<Vec<PendingPhoto>> {
     let mut stmt = conn.prepare(
-        "SELECT id, source_path, mtime_ms, fingerprint FROM photo
+        "SELECT id, source_path, file_size, mtime_ms FROM photo
          WHERE root_id = ?1 AND import_state = 'pending' ORDER BY source_path",
     )?;
     let rows = stmt
@@ -203,8 +282,8 @@ pub fn pending_photos(conn: &Connection, root: RootId) -> AppResult<Vec<PendingP
             Ok(PendingPhoto {
                 id: row.get(0)?,
                 path: PathBuf::from(row.get::<_, String>(1)?),
-                mtime_ms: row.get(2)?,
-                fingerprint: row.get(3)?,
+                size: row.get(2)?,
+                mtime_ms: row.get(3)?,
             })
         })?
         .collect::<Result<_, _>>()?;
@@ -214,6 +293,7 @@ pub fn pending_photos(conn: &Connection, root: RootId) -> AppResult<Vec<PendingP
 /// Everything the analysis step learned about one photo.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct AnalyzedPhoto {
+    pub fingerprint: String,
     pub width: Option<u32>,
     pub height: Option<u32>,
     pub shot_at: Option<String>,
@@ -228,15 +308,31 @@ pub struct AnalyzedPhoto {
     pub sharpness: f64,
 }
 
-pub fn record_ready(conn: &Connection, id: PhotoId, photo: &AnalyzedPhoto) -> AppResult<()> {
-    conn.execute(
-        "UPDATE photo SET import_state = 'ready', import_error = NULL,
-           width = ?2, height = ?3, shot_at = ?4, gps_lat = ?5, gps_lon = ?6, camera = ?7,
-           lens = ?8, focal_length_mm = ?9, aperture = ?10, exposure_time = ?11, iso = ?12,
-           dhash = ?13, sharpness = ?14
-         WHERE id = ?1",
+/// Matches only the exact pending row an analysis started from, so an outcome that
+/// outlived its row (root removed, file rescanned) changes nothing.
+const PENDING_MATCH: &str = "id = ?1 AND source_path = ?2 AND file_size = ?3
+    AND mtime_ms = ?4 AND import_state = 'pending'";
+
+/// Stores a successful analysis. Returns `false` when `pending` no longer matches its row.
+pub fn record_ready(
+    conn: &Connection,
+    pending: &PendingPhoto,
+    photo: &AnalyzedPhoto,
+) -> AppResult<bool> {
+    let updated = conn.execute(
+        &format!(
+            "UPDATE photo SET import_state = 'ready', import_error = NULL, fingerprint = ?5,
+               width = ?6, height = ?7, shot_at = ?8, gps_lat = ?9, gps_lon = ?10,
+               camera = ?11, lens = ?12, focal_length_mm = ?13, aperture = ?14,
+               exposure_time = ?15, iso = ?16, dhash = ?17, sharpness = ?18
+             WHERE {PENDING_MATCH}"
+        ),
         params![
-            id,
+            pending.id,
+            path_text(&pending.path)?,
+            pending.size,
+            pending.mtime_ms,
+            photo.fingerprint,
             photo.width,
             photo.height,
             photo.shot_at,
@@ -252,15 +348,24 @@ pub fn record_ready(conn: &Connection, id: PhotoId, photo: &AnalyzedPhoto) -> Ap
             photo.sharpness,
         ],
     )?;
-    Ok(())
+    Ok(updated > 0)
 }
 
-pub fn record_failure(conn: &Connection, id: PhotoId, error: &str) -> AppResult<()> {
-    conn.execute(
-        "UPDATE photo SET import_state = 'failed', import_error = ?2 WHERE id = ?1",
-        params![id, error],
+/// Stores a failed analysis. Returns `false` when `pending` no longer matches its row.
+pub fn record_failure(conn: &Connection, pending: &PendingPhoto, error: &str) -> AppResult<bool> {
+    let updated = conn.execute(
+        &format!(
+            "UPDATE photo SET import_state = 'failed', import_error = ?5 WHERE {PENDING_MATCH}"
+        ),
+        params![
+            pending.id,
+            path_text(&pending.path)?,
+            pending.size,
+            pending.mtime_ms,
+            error
+        ],
     )?;
-    Ok(())
+    Ok(updated > 0)
 }
 
 const SUMMARY_COLUMNS: &str = "
@@ -347,15 +452,23 @@ pub fn get_photo(conn: &Connection, thumbs_dir: &Path, id: PhotoId) -> AppResult
     .ok_or_else(|| AppError::NotFound(format!("photo {id}")))
 }
 
-/// Source path and fingerprint, for generating cached proxies.
+/// Source path and fingerprint, for generating cached proxies. A photo whose content has
+/// not been fingerprinted yet has no cache identity.
 pub fn photo_source(conn: &Connection, id: PhotoId) -> AppResult<(PathBuf, String)> {
-    conn.query_row(
-        "SELECT source_path, fingerprint FROM photo WHERE id = ?1",
-        [id],
-        |row| Ok((PathBuf::from(row.get::<_, String>(0)?), row.get(1)?)),
-    )
-    .optional()?
-    .ok_or_else(|| AppError::NotFound(format!("photo {id}")))
+    let (path, fingerprint): (PathBuf, String) = conn
+        .query_row(
+            "SELECT source_path, fingerprint FROM photo WHERE id = ?1",
+            [id],
+            |row| Ok((PathBuf::from(row.get::<_, String>(0)?), row.get(1)?)),
+        )
+        .optional()?
+        .ok_or_else(|| AppError::NotFound(format!("photo {id}")))?;
+    if fingerprint.is_empty() {
+        return Err(AppError::Conflict(format!(
+            "photo {id} is not imported yet"
+        )));
+    }
+    Ok((path, fingerprint))
 }
 
 pub fn list_days(conn: &Connection) -> AppResult<Vec<DaySummary>> {
@@ -400,4 +513,67 @@ pub fn set_rating(conn: &Connection, id: PhotoId, rating: u8) -> AppResult<()> {
         return Err(AppError::NotFound(format!("photo {id}")));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::db::Db;
+
+    #[test]
+    fn rejects_a_root_inside_or_around_an_existing_root() {
+        let db = Db::open_in_memory().unwrap();
+        let photos = add_root(&db.lock(), "/Photos").unwrap();
+
+        for overlapping in ["/Photos/Trip", "/Photos/Trip/Day1", "/"] {
+            assert!(
+                matches!(add_root(&db.lock(), overlapping), Err(AppError::Invalid(_))),
+                "{overlapping} overlaps /Photos"
+            );
+        }
+        assert_eq!(add_root(&db.lock(), "/Photos").unwrap().id, photos.id);
+        add_root(&db.lock(), "/Photos2").unwrap();
+        assert_eq!(list_roots(&db.lock()).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn a_scan_never_takes_over_another_roots_photo() {
+        let db = Db::open_in_memory().unwrap();
+        db.lock()
+            .execute_batch(
+                "INSERT INTO library_root (id, path, added_at) VALUES (1, '/Photos', 'now');
+                 INSERT INTO library_root (id, path, added_at) VALUES (2, '/Photos/Trip', 'now');",
+            )
+            .unwrap();
+        let file = |size| ScannedFile {
+            path: PathBuf::from("/Photos/Trip/a.jpg"),
+            size,
+            mtime_ms: 0,
+            format: PhotoFormat::Jpeg,
+            state: ImportState::Pending,
+        };
+        let [owned] = apply_scan(&mut db.lock(), RootId(1), &[file(1)], &[])
+            .unwrap()
+            .try_into()
+            .unwrap();
+
+        let touched = apply_scan(
+            &mut db.lock(),
+            RootId(2),
+            &[file(2)],
+            &[PathBuf::from("/Photos/Trip/a.jpg")],
+        )
+        .unwrap();
+
+        assert_eq!(touched, Vec::<PhotoId>::new());
+        let row: (RootId, i64, ImportState) = db
+            .lock()
+            .query_row(
+                "SELECT root_id, file_size, import_state FROM photo WHERE id = ?1",
+                [owned],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(row, (RootId(1), 1, ImportState::Pending));
+    }
 }

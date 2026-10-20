@@ -5,7 +5,7 @@ use tauri::State;
 use crate::error::{AppError, AppResult};
 use crate::events::AppEvent;
 use crate::ids::{PhotoId, RootId};
-use crate::library::import::spawn_import;
+use crate::library::import::{remove_root, spawn_import};
 use crate::library::{
     DaySummary, LibraryRoot, PhotoDetail, PhotoFilter, PhotoSummary, PickStatus, repo, thumbs,
 };
@@ -34,16 +34,13 @@ pub async fn list_library_roots(state: State<'_, AppState>) -> AppResult<Vec<Lib
     repo::list_roots(&state.db.lock())
 }
 
-/// Forgets a root and its photos. Source files and cached thumbnails stay on disk.
+/// Forgets a root and its photos. Source files stay on disk.
 #[tauri::command]
 pub async fn remove_library_root(state: State<'_, AppState>, root_id: RootId) -> AppResult<()> {
-    state.imports.cancel(root_id);
-    let removed = repo::remove_root(&mut state.db.lock(), root_id)?;
-    state
-        .events
-        .emit(AppEvent::PhotosChanged { photo_ids: removed });
-    state.events.emit(AppEvent::GroupsChanged);
-    Ok(())
+    let state = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || remove_root(&state, root_id))
+        .await
+        .map_err(|err| AppError::Io(std::io::Error::other(err.to_string())))?
 }
 
 #[tauri::command]

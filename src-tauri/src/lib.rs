@@ -54,6 +54,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         imports: library::import::ImportTracker::default(),
         publish,
     });
+    library::import::resume_interrupted(&app.state::<AppState>())?;
     Ok(())
 }
 

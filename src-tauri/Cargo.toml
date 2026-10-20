@@ -24,9 +24,8 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 kamadak-exif = "0.6"
 ts-rs = { version = "12", features = ["serde-compat"] }
-walkdir = "2"
 blake3 = "1"
-time = { version = "0.3", features = ["serde", "formatting", "parsing", "macros"] }
+time = { version = "0.3", features = ["serde", "formatting", "parsing", "macros", "local-offset"] }
 uuid = { version = "1", features = ["v4", "v7", "serde"] }
 tempfile = "3"
 tracing = "0.1"
@@ -46,6 +45,7 @@ reqwest = { version = "0.13", default-features = false, features = [
 ] }
 
 [dev-dependencies]
+walkdir = "2"
 wiremock = "0.6"
 
 
