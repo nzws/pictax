@@ -4,6 +4,7 @@ import { useId } from 'react';
 import type { ReactNode } from 'react';
 
 import { useBackend } from '../../app/backend-context';
+import { SHORTCUTS, ariaKeyshortcuts, withKey } from '../../app/shortcuts';
 import { useApp } from '../../app/store';
 import { useBackendQuery } from '../../app/use-backend-query';
 import type { GroupId } from '../../bindings/GroupId';
@@ -17,10 +18,12 @@ import { PhotoImage } from '../../ui/photo-image';
 import { Segmented } from '../../ui/segmented';
 import { usePhotoActions } from './use-photo-actions';
 
+const KEYS = SHORTCUTS.library.keys;
+
 const STATUS_OPTIONS = [
-  { value: 'picked', label: '採用', title: '採用 (P)' },
-  { value: 'unreviewed', label: '未判定', title: '未判定 (U)' },
-  { value: 'rejected', label: '除外', title: '除外 (X)' },
+  { value: 'picked', label: '採用', shortcut: KEYS.pick },
+  { value: 'unreviewed', label: '未判定', shortcut: KEYS.unreview },
+  { value: 'rejected', label: '除外', shortcut: KEYS.reject },
 ] as const;
 
 function Row({ label, children }: { label: string; children: ReactNode }): React.JSX.Element {
@@ -78,31 +81,39 @@ function RatingPicker({
   return (
     <fieldset className="flex items-center gap-0.5">
       <legend className="sr-only">評価（再選択で解除）</legend>
-      {[1, 2, 3, 4, 5].map((value) => (
-        <label
-          key={value}
-          className={clsx(
-            'grid size-6 cursor-pointer place-items-center rounded transition-colors duration-100 hover:bg-white/6 has-focus-visible:outline-2 has-focus-visible:outline-accent',
-            value <= rating ? 'text-accent' : 'text-ink-3',
-          )}
-        >
-          <input
-            type="radio"
-            name={name}
-            value={value}
-            checked={rating === value}
-            aria-label={`星${value}つ (${value})`}
-            onChange={() => onRate(value)}
-            onClick={() => {
-              if (rating === value) {
-                onRate(0);
-              }
-            }}
-            className="sr-only"
-          />
-          <Icon name="star" size={15} />
-        </label>
-      ))}
+      {[1, 2, 3, 4, 5].map((value) => {
+        const key = {
+          ...KEYS.rate,
+          chords: KEYS.rate.chords.filter((chord) => chord === String(value)),
+        };
+        return (
+          <label
+            key={value}
+            title={withKey(`星${value}つ`, key)}
+            className={clsx(
+              'grid size-6 cursor-pointer place-items-center rounded transition-colors duration-100 hover:bg-white/6 has-focus-visible:outline-2 has-focus-visible:outline-accent',
+              value <= rating ? 'text-accent' : 'text-ink-3',
+            )}
+          >
+            <input
+              type="radio"
+              name={name}
+              value={value}
+              checked={rating === value}
+              aria-label={`星${value}つ`}
+              aria-keyshortcuts={ariaKeyshortcuts(key)}
+              onChange={() => onRate(value)}
+              onClick={() => {
+                if (rating === value) {
+                  onRate(0);
+                }
+              }}
+              className="sr-only"
+            />
+            <Icon name="star" size={15} />
+          </label>
+        );
+      })}
     </fieldset>
   );
 }
@@ -230,11 +241,11 @@ export function Inspector({
             )}
             <div className="flex flex-wrap gap-1.5">
               {summary.groupId === null ? null : (
-                <Button icon="compare" onClick={() => onCompare(summary.id)} title="比較 (Enter)">
+                <Button icon="compare" onClick={() => onCompare(summary.id)} shortcut={KEYS.open}>
                   比較
                 </Button>
               )}
-              <Button icon="sliders" onClick={() => onEdit(summary.id)} title="編集 (E)">
+              <Button icon="sliders" onClick={() => onEdit(summary.id)} shortcut={KEYS.edit}>
                 編集
               </Button>
               <MoveMenu photoIds={targets} currentGroup={summary.groupId} />

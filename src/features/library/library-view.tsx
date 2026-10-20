@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { useBackend } from '../../app/backend-context';
+import { SHORTCUTS } from '../../app/shortcuts';
 import { scopeFilter, useApp } from '../../app/store';
 import type { Scope } from '../../app/store';
 import { useBackendQuery } from '../../app/use-backend-query';
@@ -173,6 +174,7 @@ export function LibraryView(): React.JSX.Element {
               <Button
                 size="sm"
                 icon="compare"
+                shortcut={SHORTCUTS.library.keys.open}
                 onClick={() =>
                   navigate({ kind: 'compare', groupId: scopeGroup.id, photoId: selection.focus })
                 }

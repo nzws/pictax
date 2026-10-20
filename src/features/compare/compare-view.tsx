@@ -23,7 +23,6 @@ const HINT = shortcutHint([
   SHORTCUTS.compare.keys.move,
   SHORTCUTS.compare.keys.pick,
   SHORTCUTS.compare.keys.reject,
-  SHORTCUTS.compare.keys.zoom,
   SHORTCUTS.compare.keys.edit,
 ]);
 
@@ -127,7 +126,12 @@ export function CompareView({
   return (
     <div className="bg-surround flex h-full min-h-0 flex-col">
       <div className="border-line flex h-11 shrink-0 items-center gap-3 border-b px-3">
-        <Button tone="quiet" icon="chevronLeft" onClick={back}>
+        <Button
+          tone="quiet"
+          icon="chevronLeft"
+          onClick={back}
+          shortcut={SHORTCUTS.compare.keys.back}
+        >
           ライブラリ
         </Button>
         <div className="flex min-w-0 flex-1 items-baseline gap-2.5">
@@ -154,7 +158,12 @@ export function CompareView({
             { value: '4', label: '4', title: '4枚表示' },
           ]}
         />
-        <Button icon="zoom" aria-pressed={zoom} onClick={() => setZoom((value) => !value)}>
+        <Button
+          icon="zoom"
+          aria-pressed={zoom}
+          shortcut={SHORTCUTS.compare.keys.zoom}
+          onClick={() => setZoom((value) => !value)}
+        >
           100%
         </Button>
         <Button

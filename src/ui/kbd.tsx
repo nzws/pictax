@@ -1,6 +1,7 @@
 import { clsx } from 'clsx';
 
-import { chordLabel } from '../app/shortcuts';
+import { chordLabel, labelKey } from '../app/shortcuts';
+import type { Shortcut } from '../app/shortcuts';
 
 /** One key chord drawn as a key cap, e.g. `mod+shift+z` as `⇧⌘Z`. */
 export function Kbd({
@@ -19,5 +20,18 @@ export function Kbd({
     >
       {chordLabel(chord)}
     </kbd>
+  );
+}
+
+/**
+ * The `(K)` after a control's label. Hidden from the accessible name because the control
+ * carries the same key in `aria-keyshortcuts`, which assistive technology announces as a
+ * shortcut; the name stays the action word that speech control users say.
+ */
+export function KeyHint({ shortcut }: { shortcut: Shortcut }): React.JSX.Element {
+  return (
+    <span aria-hidden="true" className="tabular font-normal opacity-55">
+      ({labelKey(shortcut)})
+    </span>
   );
 }

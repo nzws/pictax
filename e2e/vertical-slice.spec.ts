@@ -193,3 +193,24 @@ test('first-launch guide on an empty library ends by adding a folder', async ({ 
       .getByRole('button', { name: /Lapland extras/u }),
   ).toBeVisible();
 });
+
+test('key labels fit at the narrowest window', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 700 });
+  await open(page);
+  await grid(page)
+    .getByRole('button', { name: /^DSC01001\./u })
+    .click();
+  const inspector = page.getByRole('complementary', { name: '写真の情報' });
+  await expect(inspector.getByRole('button', { name: '採用', exact: true })).toContainText('(P)');
+  await shot(page, '15-keys-library-1024');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('button', { name: '100%' })).toContainText('(Space)');
+  await shot(page, '16-keys-compare-1024');
+  await page.keyboard.press('e');
+  await expect(page.getByRole('button', { name: '戻る' })).toContainText('(Esc)');
+  await shot(page, '17-keys-editor-1024');
+  await page.keyboard.press('?');
+  const sheet = page.getByRole('dialog', { name: 'キーボードショートカット' });
+  await expect(sheet.getByRole('region', { name: '編集' })).toContainText('表示中');
+  await shot(page, '18-shortcuts-1024');
+});

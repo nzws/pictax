@@ -1,9 +1,9 @@
 import { Menu } from '@base-ui/react/menu';
 
-import { SHORTCUTS, useShortcuts } from '../../app/shortcuts';
+import { SHORTCUTS, ariaKeyshortcuts, useShortcuts } from '../../app/shortcuts';
 import { useApp } from '../../app/store';
 import { Icon } from '../../ui/icon';
-import { Kbd } from '../../ui/kbd';
+import { KeyHint } from '../../ui/kbd';
 
 const ITEM =
   'flex h-7 cursor-default items-center gap-2 rounded-md px-2.5 text-[12.5px] text-ink-2 outline-none select-none data-highlighted:bg-accent data-highlighted:text-accent-ink';
@@ -34,10 +34,14 @@ export function HelpMenu(): React.JSX.Element {
               <Icon name="help" size={15} className="shrink-0 opacity-80" />
               使い方ガイド
             </Menu.Item>
-            <Menu.Item className={ITEM} onClick={() => setHelp('shortcuts')}>
+            <Menu.Item
+              className={ITEM}
+              aria-keyshortcuts={ariaKeyshortcuts(SHORTCUTS.global.keys.help)}
+              onClick={() => setHelp('shortcuts')}
+            >
               <Icon name="keyboard" size={15} className="shrink-0 opacity-80" />
-              <span className="flex-1">キーボードショートカット</span>
-              <Kbd chord={SHORTCUTS.global.keys.help.chords[0]} className="ml-4" />
+              キーボードショートカット
+              <KeyHint shortcut={SHORTCUTS.global.keys.help} />
             </Menu.Item>
           </Menu.Popup>
         </Menu.Positioner>

@@ -91,7 +91,7 @@ export const SHORTCUTS = {
       move: { chords: ['ArrowLeft', 'ArrowRight'], label: '前後の写真' },
       zoom: { chords: [' '], label: '100%表示' },
       ...JUDGE,
-      edit: { chords: ['Enter', 'e'], label: '編集' },
+      edit: { chords: ['e', 'Enter'], label: '編集' },
       back: { chords: ['Escape'], label: 'ライブラリへ戻る' },
     },
   },
@@ -102,6 +102,14 @@ export const SHORTCUTS = {
       undo: { chords: ['mod+z'], label: '取り消す' },
       redo: { chords: ['mod+shift+z'], label: 'やり直す' },
       back: { chords: ['Escape'], label: '戻る' },
+    },
+  },
+  guide: {
+    title: '使い方ガイド',
+    keys: {
+      next: { chords: ['ArrowRight'], label: '次へ' },
+      previous: { chords: ['ArrowLeft'], label: '戻る' },
+      skip: { chords: ['Escape'], label: 'スキップ' },
     },
   },
   global: {
@@ -154,6 +162,37 @@ export function chordLabel(chord: string): string {
   return `${shift}${mod}${KEY_NAMES[key] ?? key.toUpperCase()}`;
 }
 
+const ARIA_KEY_NAMES: Readonly<Record<string, string>> = { ' ': 'Space' };
+
+/**
+ * A shortcut's chords in `aria-keyshortcuts` syntax, space-separated alternatives, e.g.
+ * `mod+shift+z` is `Shift+Meta+Z`.
+ */
+export function ariaKeyshortcuts(shortcut: Shortcut): string {
+  return shortcut.chords
+    .map((chord) => {
+      const parts = chord.split('+');
+      const key = parts.at(-1) ?? '';
+      const modifiers = [
+        parts.includes('shift') ? 'Shift' : null,
+        parts.includes('mod') ? 'Meta' : null,
+      ].filter((modifier) => modifier !== null);
+      const name = ARIA_KEY_NAMES[key] ?? (key.length === 1 ? key.toUpperCase() : key);
+      return [...modifiers, name].join('+');
+    })
+    .join(' ');
+}
+
+/** The key a control's label shows, e.g. `P` for 採用: the shortcut's first chord. */
+export function labelKey(shortcut: Shortcut): string {
+  return chordLabel(shortcut.chords[0] ?? '');
+}
+
+/** A tooltip or label with its key, e.g. `取り消す (⌘Z)`. */
+export function withKey(label: string, shortcut: Shortcut): string {
+  return `${label} (${labelKey(shortcut)})`;
+}
+
 /** A one-line reminder of some keys for a toolbar, e.g. `←→ 前後の写真`. */
 export function shortcutHint(shortcuts: readonly Shortcut[]): string {
   return shortcuts
@@ -163,6 +202,11 @@ export function shortcutHint(shortcuts: readonly Shortcut[]): string {
       return `${caps.join(separator)} ${shortcut.label}`;
     })
     .join('　');
+}
+
+/** The id of the shortcut on `screen` that `event` presses, for a modal handling its own keys. */
+export function shortcutIdFor(screen: ScreenId, event: KeyboardEvent): string | undefined {
+  return findShortcut(SHORTCUTS[screen].keys, chordOf(event))?.[0];
 }
 
 function findShortcut(

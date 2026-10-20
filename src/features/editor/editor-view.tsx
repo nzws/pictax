@@ -1,7 +1,7 @@
 import { useState } from 'react';
 
 import { useBackend } from '../../app/backend-context';
-import { SHORTCUTS, chordLabel, shortcutHint, useShortcuts } from '../../app/shortcuts';
+import { SHORTCUTS, shortcutHint, useShortcuts } from '../../app/shortcuts';
 import { useApp } from '../../app/store';
 import type { ReturnRoute } from '../../app/store';
 import { useBackendQuery } from '../../app/use-backend-query';
@@ -46,7 +46,12 @@ export function EditorView({
     <div className="grid h-full min-h-0 grid-cols-[minmax(0,1fr)_300px]">
       <section aria-label="プレビュー" className="bg-surround flex min-h-0 flex-col">
         <div className="border-line flex h-11 shrink-0 items-center gap-2 border-b px-3">
-          <Button tone="quiet" icon="chevronLeft" onClick={() => navigate(back)}>
+          <Button
+            tone="quiet"
+            icon="chevronLeft"
+            shortcut={SHORTCUTS.editor.keys.back}
+            onClick={() => navigate(back)}
+          >
             戻る
           </Button>
           <h1 className="min-w-0 flex-1 truncate text-[13px] font-semibold">
@@ -58,16 +63,16 @@ export function EditorView({
           <Button
             tone="quiet"
             icon="undo"
-            aria-label={`取り消す (${chordLabel(SHORTCUTS.editor.keys.undo.chords[0])})`}
-            title={`取り消す (${chordLabel(SHORTCUTS.editor.keys.undo.chords[0])})`}
+            aria-label="取り消す"
+            shortcut={SHORTCUTS.editor.keys.undo}
             disabled={history.past.length === 0 && history.pending === null}
             onClick={() => editor.undo()}
           />
           <Button
             tone="quiet"
             icon="redo"
-            aria-label={`やり直す (${chordLabel(SHORTCUTS.editor.keys.redo.chords[0])})`}
-            title={`やり直す (${chordLabel(SHORTCUTS.editor.keys.redo.chords[0])})`}
+            aria-label="やり直す"
+            shortcut={SHORTCUTS.editor.keys.redo}
             disabled={history.future.length === 0}
             onClick={() => editor.redo()}
           />

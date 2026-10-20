@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from 'react';
 
 import type { Backend } from '../../api/backend';
 import { attempt, useBackend } from '../../app/backend-context';
+import { SHORTCUTS, shortcutIdFor } from '../../app/shortcuts';
+import type { Shortcut } from '../../app/shortcuts';
 import { useApp } from '../../app/store';
 import { Button } from '../../ui/button';
 import type { IconName } from '../../ui/icon';
@@ -27,8 +29,11 @@ type Ending = { kind: 'addFolder'; run: () => void } | { kind: 'done' };
 interface Action {
   label: string;
   icon?: IconName | undefined;
+  shortcut?: Shortcut | undefined;
   run: () => void;
 }
+
+const KEYS = SHORTCUTS.guide.keys;
 
 interface StepContext {
   index: number;
@@ -43,11 +48,14 @@ function actionsFor({ index, ending, next, close }: StepContext): {
   primary: Action;
 } {
   if (index < LAST) {
-    return { dismiss: { label: 'スキップ', run: close }, primary: { label: '次へ', run: next } };
+    return {
+      dismiss: { label: 'スキップ', shortcut: KEYS.skip, run: close },
+      primary: { label: '次へ', shortcut: KEYS.next, run: next },
+    };
   }
   if (ending.kind === 'addFolder') {
     return {
-      dismiss: { label: 'あとで', run: close },
+      dismiss: { label: 'あとで', shortcut: KEYS.skip, run: close },
       primary: { label: 'フォルダを追加', icon: 'folderPlus', run: ending.run },
     };
   }
@@ -177,9 +185,11 @@ export function Guide(): React.JSX.Element {
           initialFocus={primaryRef}
           className={clsx(MODAL_POPUP, 'w-[600px] max-w-[calc(100vw-48px)]')}
           onKeyDown={(event) => {
-            if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
+            // Escape (skip) is left to the dialog, which closes on it.
+            const id = shortcutIdFor('guide', event.nativeEvent);
+            if (id === 'next' || id === 'previous') {
               event.preventDefault();
-              go(event.key === 'ArrowRight' ? 'forward' : 'back');
+              go(id === 'next' ? 'forward' : 'back');
             }
           }}
         >
@@ -217,15 +227,20 @@ export function Guide(): React.JSX.Element {
             <Progress index={index} />
             <div className="flex-1" />
             {dismiss === null ? null : (
-              <Button tone="quiet" onClick={() => dismiss.run()}>
+              <Button tone="quiet" shortcut={dismiss.shortcut} onClick={() => dismiss.run()}>
                 {dismiss.label}
               </Button>
             )}
-            {index === 0 ? null : <Button onClick={() => go('back')}>戻る</Button>}
+            {index === 0 ? null : (
+              <Button shortcut={KEYS.previous} onClick={() => go('back')}>
+                {KEYS.previous.label}
+              </Button>
+            )}
             <Button
               ref={primaryRef}
               tone="primary"
               icon={primary.icon}
+              shortcut={primary.shortcut}
               onClick={() => primary.run()}
             >
               {primary.label}
