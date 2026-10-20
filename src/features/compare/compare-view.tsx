@@ -1,9 +1,9 @@
 import { useState } from 'react';
 
 import { useBackend } from '../../app/backend-context';
+import { SHORTCUTS, shortcutHint, useShortcuts } from '../../app/shortcuts';
 import { useApp } from '../../app/store';
 import { useBackendQuery } from '../../app/use-backend-query';
-import { useHotkeys } from '../../app/use-hotkeys';
 import type { GroupId } from '../../bindings/GroupId';
 import type { PhotoId } from '../../bindings/PhotoId';
 import type { PhotoSummary } from '../../bindings/PhotoSummary';
@@ -19,7 +19,13 @@ const NO_PHOTOS: PhotoSummary[] = [];
 
 type Count = '1' | '2' | '3' | '4';
 
-const STATUS_KEYS: Record<string, PickStatus> = { p: 'picked', x: 'rejected', u: 'unreviewed' };
+const HINT = shortcutHint([
+  SHORTCUTS.compare.keys.move,
+  SHORTCUTS.compare.keys.pick,
+  SHORTCUTS.compare.keys.reject,
+  SHORTCUTS.compare.keys.zoom,
+  SHORTCUTS.compare.keys.edit,
+]);
 
 interface PaneWindow {
   /** First pane shown before the move. */
@@ -92,35 +98,31 @@ export function CompareView({
     }
   };
 
-  const hotkeys: Record<string, () => void> = {
-    ArrowLeft: () => moveTo(cursor - 1),
-    ArrowRight: () => moveTo(cursor + 1),
-    ' ': () => setZoom((value) => !value),
-    Enter: edit,
-    e: edit,
-    Escape: () => {
+  const judge = (status: PickStatus): void => {
+    if (active !== undefined) {
+      void actions.setStatus([active.id], status);
+    }
+  };
+  useShortcuts('compare', {
+    move: ({ chord }) => moveTo(chord === 'ArrowLeft' ? cursor - 1 : cursor + 1),
+    zoom: () => setZoom((value) => !value),
+    pick: () => judge('picked'),
+    reject: () => judge('rejected'),
+    unreview: () => judge('unreviewed'),
+    rate: ({ chord }) => {
+      if (active !== undefined) {
+        void actions.setRating(active.id, Number(chord));
+      }
+    },
+    edit,
+    back: () => {
       if (zoom) {
         setZoom(false);
       } else {
         back();
       }
     },
-  };
-  for (const [key, status] of Object.entries(STATUS_KEYS)) {
-    hotkeys[key] = () => {
-      if (active !== undefined) {
-        void actions.setStatus([active.id], status);
-      }
-    };
-  }
-  for (let rating = 0; rating <= 5; rating += 1) {
-    hotkeys[String(rating)] = () => {
-      if (active !== undefined) {
-        void actions.setRating(active.id, rating);
-      }
-    };
-  }
-  useHotkeys(hotkeys);
+  });
 
   return (
     <div className="bg-surround flex h-full min-h-0 flex-col">
@@ -139,9 +141,7 @@ export function CompareView({
             <span className="tabular text-2xs text-accent shrink-0">採用 {picked.length}</span>
           ) : null}
         </div>
-        <span className="text-2xs text-ink-3 hidden xl:inline">
-          ←→ 移動　P 採用　X 除外　Space 100%表示　E 編集
-        </span>
+        <span className="text-2xs text-ink-3 hidden xl:inline">{HINT}</span>
         <Segmented<Count>
           label="表示枚数"
           className="w-[148px]"

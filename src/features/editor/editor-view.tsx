@@ -1,15 +1,16 @@
+import { useState } from 'react';
+
 import { useBackend } from '../../app/backend-context';
+import { SHORTCUTS, chordLabel, shortcutHint, useShortcuts } from '../../app/shortcuts';
 import { useApp } from '../../app/store';
 import type { ReturnRoute } from '../../app/store';
 import { useBackendQuery } from '../../app/use-backend-query';
-import { useHotkeys } from '../../app/use-hotkeys';
 import type { PhotoId } from '../../bindings/PhotoId';
 import type { Size } from '../../lib/geometry';
 import { Button } from '../../ui/button';
 import { usePreviewPath } from '../compare/use-preview-path';
 import { EditPanel } from './edit-panel';
 import { PreviewStage } from './preview-stage';
-import { useHoldKey } from './use-hold-key';
 import { useRecipeEditor } from './use-recipe-editor';
 
 /** Non-destructive editor: canvas preview on the left, controls on the right. */
@@ -30,14 +31,15 @@ export function EditorView({
     [],
   );
   const summary = photo.data?.summary;
-  const before = useHoldKey('\\');
+  const [before, setBefore] = useState(false);
   const source: Size = { width: summary?.width ?? 3, height: summary?.height ?? 2 };
   const { history } = editor;
 
-  useHotkeys({
-    'mod+z': () => editor.undo(),
-    'mod+shift+z': () => editor.redo(),
-    Escape: () => navigate(back),
+  useShortcuts('editor', {
+    showOriginal: ({ down }) => setBefore(down),
+    undo: () => editor.undo(),
+    redo: () => editor.redo(),
+    back: () => navigate(back),
   });
 
   return (
@@ -50,20 +52,22 @@ export function EditorView({
           <h1 className="min-w-0 flex-1 truncate text-[13px] font-semibold">
             {summary?.fileName ?? ''}
           </h1>
-          <span className="text-2xs text-ink-3 hidden lg:inline">\ 長押しで補正前を表示</span>
+          <span className="text-2xs text-ink-3 hidden lg:inline">
+            {shortcutHint([SHORTCUTS.editor.keys.showOriginal])}
+          </span>
           <Button
             tone="quiet"
             icon="undo"
-            aria-label="取り消す (⌘Z)"
-            title="取り消す (⌘Z)"
+            aria-label={`取り消す (${chordLabel(SHORTCUTS.editor.keys.undo.chords[0])})`}
+            title={`取り消す (${chordLabel(SHORTCUTS.editor.keys.undo.chords[0])})`}
             disabled={history.past.length === 0 && history.pending === null}
             onClick={() => editor.undo()}
           />
           <Button
             tone="quiet"
             icon="redo"
-            aria-label="やり直す (⇧⌘Z)"
-            title="やり直す (⇧⌘Z)"
+            aria-label={`やり直す (${chordLabel(SHORTCUTS.editor.keys.redo.chords[0])})`}
+            title={`やり直す (${chordLabel(SHORTCUTS.editor.keys.redo.chords[0])})`}
             disabled={history.future.length === 0}
             onClick={() => editor.redo()}
           />

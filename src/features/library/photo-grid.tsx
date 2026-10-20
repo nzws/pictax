@@ -3,8 +3,8 @@ import { clsx } from 'clsx';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import type { MouseEvent, ReactNode } from 'react';
 
+import { HOTKEY_TARGET } from '../../app/shortcuts';
 import { useElementSize } from '../../app/use-element-size';
-import { HOTKEY_TARGET } from '../../app/use-hotkeys';
 import type { GroupId } from '../../bindings/GroupId';
 import type { PhotoId } from '../../bindings/PhotoId';
 import type { PhotoSummary } from '../../bindings/PhotoSummary';
