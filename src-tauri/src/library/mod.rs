@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use crate::db::text_enum_sql;
 use crate::ids::{GroupId, PhotoId, RootId};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -120,4 +121,31 @@ pub struct DaySummary {
     pub photo_count: u32,
 }
 
+text_enum_sql!(PhotoFormat {
+    Jpeg => "jpeg",
+    Heic => "heic",
+    Png => "png",
+    Tiff => "tiff",
+    Raw => "raw",
+    Unknown => "unknown",
+});
+
+text_enum_sql!(ImportState {
+    Pending => "pending",
+    Ready => "ready",
+    Unsupported => "unsupported",
+    Missing => "missing",
+    Failed => "failed",
+});
+
+text_enum_sql!(PickStatus {
+    Unreviewed => "unreviewed",
+    Picked => "picked",
+    Rejected => "rejected",
+});
+
 pub mod commands;
+pub mod exif;
+pub mod features;
+pub mod scan;
+pub mod thumbs;
