@@ -27,10 +27,26 @@ ts-rs = { version = "12", features = ["serde-compat"] }
 walkdir = "2"
 blake3 = "1"
 time = { version = "0.3", features = ["serde", "formatting", "parsing", "macros"] }
-uuid = { version = "1", features = ["v7", "serde"] }
+uuid = { version = "1", features = ["v4", "v7", "serde"] }
 tempfile = "3"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+keyring = "4"
+aws-sdk-s3 = { version = "1", default-features = false, features = [
+  "default-https-client",
+  "rt-tokio",
+  "http-1x",
+] }
+reqwest = { version = "0.13", default-features = false, features = [
+  "rustls",
+  "http2",
+  "json",
+  "form",
+  "query",
+] }
+
+[dev-dependencies]
+wiremock = "0.6"
 
 
 [lints.rust]

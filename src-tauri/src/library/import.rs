@@ -365,6 +365,7 @@ mod tests {
                 paths: AppPaths::create(cache.path()).unwrap(),
                 events: sink.clone(),
                 imports: ImportTracker::default(),
+                publish: crate::publish::Handle::default(),
             };
             let root = repo::add_root(&state.db.lock(), library.path().to_str().unwrap()).unwrap();
             Self {

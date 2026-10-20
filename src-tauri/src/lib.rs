@@ -35,11 +35,24 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let paths = AppPaths::create(&app.path().app_cache_dir()?)?;
     let db = db::Db::open(&data_dir.join("pictax.sqlite3"))?;
     let events: Arc<dyn EventSink> = Arc::new(TauriSink(app.handle().clone()));
+    let publish = publish::Handle::default();
+    let secrets: Arc<dyn publish::secrets::SecretStore> = Arc::new(publish::secrets::Keychain);
+    let worker = publish::live::worker(
+        &db,
+        &paths,
+        Arc::clone(&events),
+        &publish,
+        Arc::clone(&secrets),
+        Arc::new(publish::render::EditRenderer { db: db.clone() }),
+    )?;
+    tauri::async_runtime::spawn(worker.run());
+    tauri::async_runtime::spawn(publish::instagram::keep_token_fresh(secrets));
     app.manage(AppState {
         db,
         paths,
         events,
         imports: library::import::ImportTracker::default(),
+        publish,
     });
     Ok(())
 }
@@ -83,6 +96,12 @@ pub fn run() -> Result<(), tauri::Error> {
             publish::commands::cancel_job,
             publish::commands::retry_job,
             publish::commands::resolve_review,
+            publish::commands::instagram_auth_url,
+            publish::commands::instagram_complete_auth,
+            publish::commands::instagram_status,
+            publish::commands::instagram_logout,
+            publish::commands::set_secret,
+            publish::commands::has_secret,
             settings::commands::get_settings,
             settings::commands::update_settings,
         ])

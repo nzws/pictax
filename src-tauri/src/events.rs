@@ -34,11 +34,13 @@ pub trait EventSink: Send + Sync + std::fmt::Debug {
 }
 
 /// Collects events in memory; used by tests and headless runs.
+#[cfg(test)]
 #[derive(Debug, Default)]
 pub struct RecordingSink {
     events: std::sync::Mutex<Vec<AppEvent>>,
 }
 
+#[cfg(test)]
 impl RecordingSink {
     pub fn take(&self) -> Vec<AppEvent> {
         std::mem::take(
@@ -50,6 +52,7 @@ impl RecordingSink {
     }
 }
 
+#[cfg(test)]
 impl EventSink for RecordingSink {
     fn emit(&self, event: AppEvent) {
         self.events

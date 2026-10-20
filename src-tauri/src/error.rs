@@ -21,8 +21,6 @@ pub enum AppError {
     Conflict(String),
     #[error("publish: {0}")]
     Publish(String),
-    #[error("not implemented: {0}")]
-    NotImplemented(&'static str),
 }
 
 pub type AppResult<T> = Result<T, AppError>;
@@ -36,7 +34,6 @@ pub enum ErrorKind {
     Invalid,
     Conflict,
     Publish,
-    NotImplemented,
 }
 
 #[derive(Debug, Serialize, TS)]
@@ -58,7 +55,6 @@ impl AppError {
             Self::Invalid(_) => ErrorKind::Invalid,
             Self::Conflict(_) => ErrorKind::Conflict,
             Self::Publish(_) => ErrorKind::Publish,
-            Self::NotImplemented(_) => ErrorKind::NotImplemented,
         }
     }
 }

@@ -180,10 +180,6 @@ pub fn delete(conn: &Connection, events: &dyn EventSink, draft_id: DraftId) -> A
 
 /// Freezes the draft as it is now: text, aspect, and each item's source and current
 /// recipe (the default recipe for unedited photos). Publishing reads only this copy.
-#[allow(
-    dead_code,
-    reason = "called by publish::enqueue_draft, which the publish module wires up"
-)]
 pub fn load_snapshot(conn: &Connection, draft_id: DraftId) -> AppResult<JobSnapshot> {
     let (title, caption, aspect) = conn
         .query_row(

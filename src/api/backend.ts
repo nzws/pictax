@@ -1,5 +1,7 @@
 import type { AppEvent } from '../bindings/AppEvent';
 import type { Aspect } from '../bindings/Aspect';
+import type { CropAspect } from '../bindings/CropAspect';
+import type { CropRect } from '../bindings/CropRect';
 import type { DaySummary } from '../bindings/DaySummary';
 import type { Draft } from '../bindings/Draft';
 import type { DraftId } from '../bindings/DraftId';
@@ -7,6 +9,7 @@ import type { DraftPatch } from '../bindings/DraftPatch';
 import type { EditRecipe } from '../bindings/EditRecipe';
 import type { GroupId } from '../bindings/GroupId';
 import type { GroupSummary } from '../bindings/GroupSummary';
+import type { InstagramStatus } from '../bindings/InstagramStatus';
 import type { JobId } from '../bindings/JobId';
 import type { JobSummary } from '../bindings/JobSummary';
 import type { LibraryRoot } from '../bindings/LibraryRoot';
@@ -17,6 +20,7 @@ import type { PhotoSummary } from '../bindings/PhotoSummary';
 import type { PickStatus } from '../bindings/PickStatus';
 import type { ReviewResolution } from '../bindings/ReviewResolution';
 import type { RootId } from '../bindings/RootId';
+import type { SecretKind } from '../bindings/SecretKind';
 import type { Settings } from '../bindings/Settings';
 
 /**
@@ -43,6 +47,7 @@ export interface Commands {
   get_recipe: (args: { photoId: PhotoId }) => EditRecipe;
   save_recipe: (args: { photoId: PhotoId; recipe: EditRecipe }) => null;
   export_photo: (args: { photoId: PhotoId }) => string;
+  default_crop: (args: { photoId: PhotoId; quarterTurns: number; aspect: CropAspect }) => CropRect;
   list_drafts: () => Draft[];
   create_draft: (args: { title: string; aspect: Aspect; photoIds: PhotoId[] }) => Draft;
   update_draft: (args: { draftId: DraftId; patch: DraftPatch }) => Draft;
@@ -54,6 +59,12 @@ export interface Commands {
   cancel_job: (args: { jobId: JobId }) => JobSummary;
   retry_job: (args: { jobId: JobId }) => JobSummary;
   resolve_review: (args: { jobId: JobId; resolution: ReviewResolution }) => JobSummary;
+  instagram_auth_url: () => string;
+  instagram_complete_auth: (args: { redirectedUrl: string }) => InstagramStatus;
+  instagram_status: () => InstagramStatus;
+  instagram_logout: () => InstagramStatus;
+  set_secret: (args: { kind: SecretKind; value: string }) => null;
+  has_secret: (args: { kind: SecretKind }) => boolean;
   get_settings: () => Settings;
   update_settings: (args: { settings: Settings }) => Settings;
 }

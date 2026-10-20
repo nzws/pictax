@@ -10,7 +10,6 @@ use crate::library::import::ImportTracker;
 /// generates lives under `cache`.
 #[derive(Debug, Clone)]
 pub struct AppPaths {
-    pub cache: PathBuf,
     pub thumbs: PathBuf,
     pub previews: PathBuf,
     pub renders: PathBuf,
@@ -20,7 +19,6 @@ pub struct AppPaths {
 impl AppPaths {
     pub fn create(cache: &Path) -> AppResult<Self> {
         let paths = Self {
-            cache: cache.to_path_buf(),
             thumbs: cache.join("thumbs"),
             previews: cache.join("previews"),
             renders: cache.join("renders"),
@@ -44,4 +42,5 @@ pub struct AppState {
     pub paths: AppPaths,
     pub events: Arc<dyn EventSink>,
     pub imports: ImportTracker,
+    pub publish: crate::publish::Handle,
 }
