@@ -49,9 +49,7 @@ pub fn add_root(conn: &Connection, path: &str) -> AppResult<LibraryRoot> {
             )));
         }
     }
-    let now = OffsetDateTime::now_utc()
-        .format(&Rfc3339)
-        .map_err(|err| AppError::Invalid(err.to_string()))?;
+    let now = now_text()?;
     conn.execute(
         "INSERT INTO library_root (path, added_at) VALUES (?1, ?2) ON CONFLICT (path) DO NOTHING",
         (path, now),
@@ -79,6 +77,45 @@ pub fn list_roots(conn: &Connection) -> AppResult<Vec<LibraryRoot>> {
         .query_map([], root_from_row)?
         .collect::<Result<_, _>>()?;
     Ok(roots)
+}
+
+/// Roots whose last import did not finish, or that still hold photos awaiting analysis.
+pub fn roots_to_resume(conn: &Connection) -> AppResult<Vec<LibraryRoot>> {
+    let mut stmt = conn.prepare(&format!(
+        "{ROOT_SELECT}
+         WHERE r.last_import_completed_at IS NULL
+           OR EXISTS (SELECT 1 FROM photo p
+                      WHERE p.root_id = r.id AND p.import_state = 'pending')
+         ORDER BY r.path"
+    ))?;
+    let roots = stmt
+        .query_map([], root_from_row)?
+        .collect::<Result<_, _>>()?;
+    Ok(roots)
+}
+
+/// Clears the completion mark before an import changes anything, so a crash part way
+/// leaves the root marked for resuming.
+pub fn mark_import_started(conn: &Connection, root: RootId) -> AppResult<()> {
+    conn.execute(
+        "UPDATE library_root SET last_import_completed_at = NULL WHERE id = ?1",
+        [root],
+    )?;
+    Ok(())
+}
+
+pub fn mark_import_completed(conn: &Connection, root: RootId) -> AppResult<()> {
+    conn.execute(
+        "UPDATE library_root SET last_import_completed_at = ?2 WHERE id = ?1",
+        params![root, now_text()?],
+    )?;
+    Ok(())
+}
+
+fn now_text() -> AppResult<String> {
+    OffsetDateTime::now_utc()
+        .format(&Rfc3339)
+        .map_err(|err| AppError::Invalid(err.to_string()))
 }
 
 /// Deletes a root and, through the foreign key cascade, its photos, then any group left

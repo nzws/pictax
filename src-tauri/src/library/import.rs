@@ -113,6 +113,16 @@ pub fn spawn_import(state: &AppState, root: &LibraryRoot) -> AppResult<()> {
     Ok(())
 }
 
+/// Restarts every import that a crash or quit cut short. Safe to call any time, since an
+/// import of an up-to-date root only rescans it.
+pub fn resume_interrupted(state: &AppState) -> AppResult<()> {
+    let roots = repo::roots_to_resume(&state.db.lock())?;
+    for root in &roots {
+        spawn_import(state, root)?;
+    }
+    Ok(())
+}
+
 /// Runs a whole import synchronously and returns the final progress.
 pub fn run_import(
     state: &AppState,
@@ -137,6 +147,7 @@ pub fn run_import(
         }
     };
     let found = &scan.files;
+    repo::mark_import_started(&state.db.lock(), root)?;
     let known = repo::known_files(&state.db.lock(), root)?;
     let plan = plan_scan(&scan, &known, &state.paths.thumbs);
     let touched = repo::apply_scan(&mut state.db.lock(), root, &plan.scanned, &plan.missing)?;
@@ -162,6 +173,9 @@ pub fn run_import(
     analyze_all(state, ticket, &pending, &mut progress);
 
     groups::regroup_with_saved_settings(&mut state.db.lock())?;
+    if !ticket.is_cancelled() {
+        repo::mark_import_completed(&state.db.lock(), root)?;
+    }
     state.events.emit(AppEvent::GroupsChanged);
     progress.done = true;
     state.events.emit(AppEvent::ImportProgress {
@@ -737,6 +751,46 @@ mod tests {
         store_outcome(&h.state, &stale, &Ok(AnalyzedPhoto::default()));
 
         assert_eq!(h.photo_named("a.jpg").import_state, ImportState::Pending);
+    }
+
+    fn to_resume(h: &Harness) -> Vec<RootId> {
+        repo::roots_to_resume(&h.state.db.lock())
+            .unwrap()
+            .into_iter()
+            .map(|r| r.id)
+            .collect()
+    }
+
+    #[test]
+    fn an_interrupted_import_resumes_at_startup() {
+        let h = Harness::new();
+        h.write("a.jpg", &shot_jpeg(0, 0));
+        h.write("b.jpg", &shot_jpeg(0, 1));
+        assert_eq!(to_resume(&h), vec![h.root.id], "added but never imported");
+
+        scan_only(&h.state, &h.root);
+        assert_eq!(
+            to_resume(&h),
+            vec![h.root.id],
+            "crashed with pending photos"
+        );
+
+        h.import();
+        assert_eq!(to_resume(&h), Vec::<RootId>::new());
+        assert!(
+            h.photos()
+                .iter()
+                .all(|p| p.import_state == ImportState::Ready && p.group_id.is_some())
+        );
+
+        let ticket = h.state.imports.begin(h.root.id).unwrap();
+        h.state.imports.cancel(h.root.id);
+        run_import(&h.state, &ticket, h.library.path()).unwrap();
+        drop(ticket);
+        assert_eq!(to_resume(&h), vec![h.root.id], "stopped before finishing");
+
+        h.import();
+        assert_eq!(to_resume(&h), Vec::<RootId>::new());
     }
 
     #[test]
