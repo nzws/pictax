@@ -4,6 +4,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from '
 import type { MouseEvent, ReactNode } from 'react';
 
 import { useElementSize } from '../../app/use-element-size';
+import { HOTKEY_TARGET } from '../../app/use-hotkeys';
 import type { GroupId } from '../../bindings/GroupId';
 import type { PhotoId } from '../../bindings/PhotoId';
 import type { PhotoSummary } from '../../bindings/PhotoSummary';
@@ -67,6 +68,7 @@ function CellView({
     <button
       type="button"
       data-photo-id={photo.id}
+      {...HOTKEY_TARGET}
       aria-pressed={selected}
       aria-label={`${photo.fileName}${STATUS_TEXT[photo.status]}${photo.rating > 0 ? `、星${photo.rating}` : ''}`}
       tabIndex={focused ? 0 : -1}

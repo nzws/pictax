@@ -1,6 +1,7 @@
 import { clsx } from 'clsx';
 import { useEffect, useRef } from 'react';
 
+import { HOTKEY_TARGET } from '../../app/use-hotkeys';
 import type { PhotoSummary } from '../../bindings/PhotoSummary';
 import type { PickStatus } from '../../bindings/PickStatus';
 import { PhotoImage } from '../../ui/photo-image';
@@ -28,6 +29,7 @@ export function Pane({
     <button
       type="button"
       onClick={onActivate}
+      {...HOTKEY_TARGET}
       aria-pressed={active}
       aria-label={`${photo.fileName}、${STATUS_LABEL[photo.status]}`}
       className={clsx(
