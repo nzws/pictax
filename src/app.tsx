@@ -1,10 +1,12 @@
 import { useMemo } from 'react';
+import { ErrorBoundary } from 'react-error-boundary';
 import { Toaster } from 'sonner';
 
 import type { Backend } from './api/backend';
 import { BackendProvider } from './app/backend-context';
 import { LiveLists } from './app/live-lists';
 import { createAppStore, StoreContext, useApp } from './app/store';
+import { ViewError } from './app/view-error';
 import { CompareView } from './features/compare/compare-view';
 import { ComposerView } from './features/composer/composer-view';
 import { EditorView } from './features/editor/editor-view';
@@ -48,7 +50,9 @@ export function App({ backend }: { backend: Backend }): React.JSX.Element {
         <div className="flex h-full flex-col">
           <TitleBar />
           <main className="min-h-0 flex-1">
-            <CurrentView />
+            <ErrorBoundary FallbackComponent={ViewError}>
+              <CurrentView />
+            </ErrorBoundary>
           </main>
           <QueuePanel />
         </div>
