@@ -1,0 +1,671 @@
+//! Background import of one library root: scan, then analyse each new or changed photo in
+//! parallel, then regroup. Every step converges, so an interrupted import resumes from the
+//! rows still marked `pending`.
+
+use std::collections::hash_map::Entry;
+use std::collections::{HashMap, HashSet};
+use std::num::NonZeroUsize;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use image::imageops;
+use time::OffsetDateTime;
+use time::macros::format_description;
+
+use crate::error::AppResult;
+use crate::events::{AppEvent, EventSink};
+use crate::grouping::store as groups;
+use crate::ids::{PhotoId, RootId};
+use crate::imaging::decode_upright;
+use crate::library::exif::{self as exif_meta, ExifMeta};
+use crate::library::features::{dhash, dhash_to_hex, sharpness};
+use crate::library::repo::{self, AnalyzedPhoto, KnownFile, PendingPhoto, ScannedFile};
+use crate::library::scan::{self, FoundFile};
+use crate::library::thumbs::{self, THUMB_EDGE, thumb_path};
+use crate::library::{ImportProgress, ImportState, LibraryRoot, PhotoFormat};
+use crate::state::AppState;
+
+const MAX_WORKERS: usize = 8;
+const EMIT_EVERY_PHOTOS: usize = 50;
+const EMIT_EVERY: Duration = Duration::from_millis(250);
+const CHANGED_IDS_CHUNK: usize = 500;
+
+/// Roots with an import in flight, each with a flag that asks it to stop.
+#[derive(Debug, Clone, Default)]
+pub struct ImportTracker {
+    active: Arc<Mutex<HashMap<RootId, Arc<AtomicBool>>>>,
+}
+
+impl ImportTracker {
+    /// Claims `root` for one import; `None` while another import of it is running.
+    pub fn begin(&self, root: RootId) -> Option<ImportTicket> {
+        let cancelled = Arc::new(AtomicBool::new(false));
+        match self
+            .active
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .entry(root)
+        {
+            Entry::Occupied(_) => return None,
+            Entry::Vacant(slot) => slot.insert(Arc::clone(&cancelled)),
+        };
+        Some(ImportTicket {
+            tracker: self.clone(),
+            root,
+            cancelled,
+        })
+    }
+
+    pub fn cancel(&self, root: RootId) {
+        if let Some(flag) = self
+            .active
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&root)
+        {
+            flag.store(true, Ordering::Relaxed);
+        }
+    }
+}
+
+/// Held for the duration of one import; dropping it releases the root.
+#[derive(Debug)]
+pub struct ImportTicket {
+    tracker: ImportTracker,
+    root: RootId,
+    cancelled: Arc<AtomicBool>,
+}
+
+impl ImportTicket {
+    fn is_cancelled(&self) -> bool {
+        self.cancelled.load(Ordering::Relaxed)
+    }
+}
+
+impl Drop for ImportTicket {
+    fn drop(&mut self) {
+        self.tracker
+            .active
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&self.root);
+    }
+}
+
+/// Starts importing `root` on a background thread. Does nothing if an import of the same
+/// root is already running.
+pub fn spawn_import(state: &AppState, root: &LibraryRoot) -> AppResult<()> {
+    let Some(ticket) = state.imports.begin(root.id) else {
+        return Ok(());
+    };
+    let state = state.clone();
+    let path = PathBuf::from(&root.path);
+    thread::Builder::new()
+        .name(format!("import-{}", root.id))
+        .spawn(move || {
+            if let Err(err) = run_import(&state, &ticket, &path) {
+                tracing::error!(%err, root = %ticket.root, "import failed");
+            }
+        })?;
+    Ok(())
+}
+
+/// Runs a whole import synchronously and returns the final progress.
+pub fn run_import(
+    state: &AppState,
+    ticket: &ImportTicket,
+    root_path: &Path,
+) -> AppResult<ImportProgress> {
+    let root = ticket.root;
+    let found = scan::discover(root_path);
+    let known = repo::known_files(&state.db.lock(), root)?;
+    let plan = plan_scan(&found, &known, &state.paths.thumbs);
+    let touched = repo::apply_scan(&mut state.db.lock(), root, &plan.scanned, &plan.missing)?;
+    for chunk in touched.chunks(CHANGED_IDS_CHUNK) {
+        state.events.emit(AppEvent::PhotosChanged {
+            photo_ids: chunk.to_vec(),
+        });
+    }
+
+    let pending = repo::pending_photos(&state.db.lock(), root)?;
+    let mut progress = ImportProgress {
+        root_id: root,
+        discovered: count(found.len()),
+        processed: count(found.len().saturating_sub(pending.len())),
+        failed: 0,
+        done: false,
+    };
+    state.events.emit(AppEvent::ImportProgress {
+        progress: progress.clone(),
+    });
+
+    analyze_all(state, ticket, &pending, &mut progress);
+
+    groups::regroup_with_saved_settings(&mut state.db.lock())?;
+    state.events.emit(AppEvent::GroupsChanged);
+    progress.done = true;
+    state.events.emit(AppEvent::ImportProgress {
+        progress: progress.clone(),
+    });
+    Ok(progress)
+}
+
+fn count(n: usize) -> u32 {
+    u32::try_from(n).unwrap_or(u32::MAX)
+}
+
+#[derive(Debug, Default)]
+struct ScanPlan {
+    scanned: Vec<ScannedFile>,
+    missing: Vec<PathBuf>,
+}
+
+/// Decides which files need (re)recording. A file is current when its size and mtime are
+/// unchanged and its last outcome still stands; a ready photo also needs its thumbnail.
+fn plan_scan(found: &[FoundFile], known: &HashMap<PathBuf, KnownFile>, thumbs: &Path) -> ScanPlan {
+    let mut plan = ScanPlan::default();
+    for file in found {
+        let current = known.get(&file.path).is_some_and(|k| {
+            k.size == file.size
+                && k.mtime_ms == file.mtime_ms
+                && match k.state {
+                    ImportState::Ready => thumb_path(thumbs, &k.fingerprint).exists(),
+                    ImportState::Unsupported | ImportState::Failed => true,
+                    ImportState::Pending | ImportState::Missing => false,
+                }
+        });
+        if current {
+            continue;
+        }
+        let (fingerprint, state) = match scan::fingerprint(&file.path, file.size) {
+            Ok(fp) if file.format == PhotoFormat::Unknown => (fp, ImportState::Unsupported),
+            Ok(fp) => (fp, ImportState::Pending),
+            Err(err) => {
+                tracing::warn!(%err, path = %file.path.display(), "cannot read file");
+                (String::new(), ImportState::Failed)
+            }
+        };
+        plan.scanned.push(ScannedFile {
+            path: file.path.clone(),
+            size: file.size,
+            mtime_ms: file.mtime_ms,
+            fingerprint,
+            format: file.format,
+            state,
+        });
+    }
+    let present: HashSet<&Path> = found.iter().map(|f| f.path.as_path()).collect();
+    plan.missing = known
+        .iter()
+        .filter(|(path, k)| k.state != ImportState::Missing && !present.contains(path.as_path()))
+        .map(|(path, _)| path.clone())
+        .collect();
+    plan.missing.sort();
+    plan
+}
+
+/// Batches per-photo results into throttled events.
+#[derive(Debug)]
+struct Reporter<'a> {
+    events: &'a dyn EventSink,
+    progress: ImportProgress,
+    changed: Vec<PhotoId>,
+    last_emit: Instant,
+}
+
+impl Reporter<'_> {
+    fn record(&mut self, id: PhotoId, ok: bool) {
+        self.changed.push(id);
+        self.progress.processed += 1;
+        if !ok {
+            self.progress.failed += 1;
+        }
+        if self.changed.len() >= EMIT_EVERY_PHOTOS || self.last_emit.elapsed() >= EMIT_EVERY {
+            self.flush();
+        }
+    }
+
+    fn flush(&mut self) {
+        if self.changed.is_empty() {
+            return;
+        }
+        self.events.emit(AppEvent::PhotosChanged {
+            photo_ids: std::mem::take(&mut self.changed),
+        });
+        self.events.emit(AppEvent::ImportProgress {
+            progress: self.progress.clone(),
+        });
+        self.last_emit = Instant::now();
+    }
+}
+
+fn analyze_all(
+    state: &AppState,
+    ticket: &ImportTicket,
+    pending: &[PendingPhoto],
+    progress: &mut ImportProgress,
+) {
+    let workers = thread::available_parallelism()
+        .map_or(4, NonZeroUsize::get)
+        .min(MAX_WORKERS)
+        .min(pending.len());
+    let next = AtomicUsize::new(0);
+    let reporter = Mutex::new(Reporter {
+        events: state.events.as_ref(),
+        progress: progress.clone(),
+        changed: Vec::new(),
+        last_emit: Instant::now(),
+    });
+    thread::scope(|scope| {
+        for _ in 0..workers {
+            scope.spawn(|| {
+                while !ticket.is_cancelled() {
+                    let Some(photo) = pending.get(next.fetch_add(1, Ordering::Relaxed)) else {
+                        break;
+                    };
+                    let ok = store_outcome(state, photo.id, &analyze(photo, &state.paths.thumbs));
+                    reporter
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .record(photo.id, ok);
+                }
+            });
+        }
+    });
+    let mut reporter = reporter
+        .into_inner()
+        .unwrap_or_else(PoisonError::into_inner);
+    reporter.flush();
+    *progress = reporter.progress;
+}
+
+fn store_outcome(state: &AppState, id: PhotoId, outcome: &AppResult<AnalyzedPhoto>) -> bool {
+    let stored = match outcome {
+        Ok(photo) => repo::record_ready(&state.db.lock(), id, photo),
+        Err(err) => repo::record_failure(&state.db.lock(), id, &err.to_string()),
+    };
+    if let Err(err) = stored {
+        tracing::warn!(%err, %id, "cannot record import result");
+        return false;
+    }
+    outcome.is_ok()
+}
+
+/// Reads metadata, writes the thumbnail and computes similarity signals for one photo.
+/// Only reads the source file.
+fn analyze(photo: &PendingPhoto, thumbs_dir: &Path) -> AppResult<AnalyzedPhoto> {
+    let meta = exif_meta::read(&photo.path).unwrap_or_default();
+    let image = decode_upright(&photo.path, Some(THUMB_EDGE))?;
+    thumbs::write_thumb(&image, thumbs_dir, &photo.fingerprint)?;
+    let gray = imageops::grayscale(&image);
+    let (width, height) = upright_size(&photo.path, &meta).unzip();
+    Ok(AnalyzedPhoto {
+        width,
+        height,
+        shot_at: meta.shot_at.clone().or_else(|| mtime_text(photo.mtime_ms)),
+        gps: meta.gps,
+        camera: meta.camera,
+        lens: meta.lens,
+        focal_length_mm: meta.focal_length_mm,
+        aperture: meta.aperture,
+        exposure_time: meta.exposure_time,
+        iso: meta.iso,
+        dhash: dhash_to_hex(dhash(&gray)),
+        sharpness: sharpness(&gray),
+    })
+}
+
+fn upright_size(path: &Path, meta: &ExifMeta) -> Option<(u32, u32)> {
+    let (w, h) = image::image_dimensions(path).ok().or(meta.pixel_size)?;
+    Some(if meta.swaps_axes() { (h, w) } else { (w, h) })
+}
+
+/// Falls back to the file's modification time, in UTC since the camera's zone is unknown.
+fn mtime_text(mtime_ms: i64) -> Option<String> {
+    OffsetDateTime::from_unix_timestamp_nanos(i128::from(mtime_ms) * 1_000_000)
+        .ok()?
+        .format(format_description!(
+            "[year]-[month]-[day]T[hour]:[minute]:[second]Z"
+        ))
+        .ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use image::RgbImage;
+
+    use super::*;
+    use crate::db::Db;
+    use crate::events::RecordingSink;
+    use crate::grouping::GroupSummary;
+    use crate::library::exif::test_support::{ExifSpec, jpeg_with_exif};
+    use crate::library::{PhotoFilter, PhotoSummary, PickStatus};
+    use crate::state::AppPaths;
+
+    struct Harness {
+        state: AppState,
+        sink: Arc<RecordingSink>,
+        library: tempfile::TempDir,
+        _cache: tempfile::TempDir,
+        root: LibraryRoot,
+    }
+
+    impl Harness {
+        fn new() -> Self {
+            let cache = tempfile::tempdir().unwrap();
+            let library = tempfile::tempdir().unwrap();
+            let sink = Arc::new(RecordingSink::default());
+            let state = AppState {
+                db: Db::open_in_memory().unwrap(),
+                paths: AppPaths::create(cache.path()).unwrap(),
+                events: sink.clone(),
+                imports: ImportTracker::default(),
+            };
+            let root = repo::add_root(&state.db.lock(), library.path().to_str().unwrap()).unwrap();
+            Self {
+                state,
+                sink,
+                library,
+                _cache: cache,
+                root,
+            }
+        }
+
+        fn import(&self) -> ImportProgress {
+            let ticket = self.state.imports.begin(self.root.id).unwrap();
+            run_import(&self.state, &ticket, self.library.path()).unwrap()
+        }
+
+        fn write(&self, rel: &str, bytes: &[u8]) -> PathBuf {
+            let path = self.library.path().join(rel);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, bytes).unwrap();
+            path
+        }
+
+        fn photos(&self) -> Vec<PhotoSummary> {
+            self.photos_where(&PhotoFilter::default())
+        }
+
+        fn photos_where(&self, filter: &PhotoFilter) -> Vec<PhotoSummary> {
+            repo::list_photos(&self.state.db.lock(), &self.state.paths.thumbs, filter).unwrap()
+        }
+
+        fn groups(&self) -> Vec<GroupSummary> {
+            groups::list_groups(&self.state.db.lock()).unwrap()
+        }
+
+        fn photo_named(&self, name: &str) -> PhotoSummary {
+            self.photos()
+                .into_iter()
+                .find(|p| p.file_name == name)
+                .unwrap()
+        }
+    }
+
+    /// A distinct composition per scene, nudged slightly per shot.
+    fn frame(scene: u32, shot: u32) -> RgbImage {
+        RgbImage::from_fn(320, 240, |x, y| {
+            let v = match scene {
+                0 => (x + shot) * 255 / 330,
+                1 => 255 - (y + shot) * 255 / 250,
+                _ => {
+                    if ((x + shot) / 40 + y / 40).is_multiple_of(2) {
+                        230
+                    } else {
+                        20
+                    }
+                }
+            };
+            let v = u8::try_from(v).unwrap();
+            image::Rgb([v, v / 2, 255 - v])
+        })
+    }
+
+    fn shot_jpeg(scene: u32, shot: u32) -> Vec<u8> {
+        let time = format!("2026:10:03 {:02}:00:{:02}", 9 + scene * 2, shot * 2);
+        jpeg_with_exif(
+            &frame(scene, shot),
+            &ExifSpec {
+                date_time_original: Some(&time),
+                offset_time_original: Some("+03:00"),
+                gps: (scene == 1).then_some((68.4, 27.4)),
+                make: Some("FUJIFILM"),
+                model: Some("X-T5"),
+            },
+        )
+    }
+
+    fn photo_events(events: &[AppEvent]) -> BTreeSet<PhotoId> {
+        events
+            .iter()
+            .filter_map(|e| match e {
+                AppEvent::PhotosChanged { photo_ids } => Some(photo_ids.clone()),
+                _ => None,
+            })
+            .flatten()
+            .collect()
+    }
+
+    #[test]
+    fn imports_a_folder_end_to_end() {
+        let h = Harness::new();
+        let dirs = ["", "day1/", "day1/deep/"];
+        let mut sources = Vec::new();
+        for (scene, dir) in (0..3).zip(dirs) {
+            for shot in 0..10 {
+                sources.push(h.write(
+                    &format!("{dir}s{scene}-{shot:02}.jpg"),
+                    &shot_jpeg(scene, shot),
+                ));
+            }
+        }
+        h.write(".hidden.jpg", &shot_jpeg(0, 0));
+        h.write("notes.txt", b"not a photo");
+        h.write("day1/anim.gif", b"GIF89a");
+        h.write("broken.jpg", b"not really a jpeg");
+        RgbImage::from_pixel(40, 30, image::Rgb([1, 2, 3]))
+            .save(h.library.path().join("screenshot.png"))
+            .unwrap();
+        let before: Vec<Vec<u8>> = sources.iter().map(|p| std::fs::read(p).unwrap()).collect();
+
+        let progress = h.import();
+
+        assert_eq!(
+            (
+                progress.discovered,
+                progress.processed,
+                progress.failed,
+                progress.done
+            ),
+            (33, 33, 1, true)
+        );
+        let photos = h.photos();
+        assert_eq!(photos.len(), 33);
+        let ready: Vec<&PhotoSummary> = photos
+            .iter()
+            .filter(|p| p.import_state == ImportState::Ready)
+            .collect();
+        assert_eq!(ready.len(), 31);
+        assert!(ready.iter().all(|p| {
+            p.thumb_path
+                .as_deref()
+                .is_some_and(|t| Path::new(t).exists())
+        }));
+        assert!(
+            ready
+                .iter()
+                .all(|p| p.score.is_some() && p.group_id.is_some())
+        );
+        assert_eq!(
+            h.photo_named("anim.gif").import_state,
+            ImportState::Unsupported
+        );
+        let broken = h.photo_named("broken.jpg");
+        assert_eq!(broken.import_state, ImportState::Failed);
+        let detail = repo::get_photo(&h.state.db.lock(), &h.state.paths.thumbs, broken.id).unwrap();
+        assert!(detail.import_error.is_some());
+
+        let first = h.photo_named("s1-00.jpg");
+        assert_eq!(first.shot_at.as_deref(), Some("2026-10-03T11:00:00+03:00"));
+        assert_eq!(
+            (first.width, first.height, first.has_gps),
+            (Some(320), Some(240), true)
+        );
+        let detail = repo::get_photo(&h.state.db.lock(), &h.state.paths.thumbs, first.id).unwrap();
+        assert_eq!(detail.camera.as_deref(), Some("FUJIFILM X-T5"));
+        assert!(
+            h.photo_named("screenshot.png")
+                .shot_at
+                .unwrap()
+                .ends_with('Z')
+        );
+
+        let groups = h.groups();
+        let sizes: Vec<(u32, Option<&str>)> = groups
+            .iter()
+            .map(|g| (g.photo_count, g.day.as_deref()))
+            .collect();
+        assert_eq!(
+            sizes.len(),
+            4,
+            "three scenes plus the screenshot: {sizes:?}"
+        );
+        assert_eq!(&sizes[..3], &[(10, Some("2026-10-03")); 3]);
+        let scene_one = h.photos_where(&PhotoFilter {
+            group_id: Some(groups[1].id),
+            ..PhotoFilter::default()
+        });
+        let names: Vec<&str> = scene_one.iter().map(|p| p.file_name.as_str()).collect();
+        assert_eq!(names.first(), Some(&"s1-00.jpg"));
+        assert_eq!(names.last(), Some(&"s1-09.jpg"));
+
+        let events = h.sink.take();
+        let ready_ids: BTreeSet<PhotoId> = ready.iter().map(|p| p.id).collect();
+        assert!(photo_events(&events).is_superset(&ready_ids));
+        assert!(events.iter().any(|e| matches!(e, AppEvent::GroupsChanged)));
+        assert!(matches!(
+            events.last(),
+            Some(AppEvent::ImportProgress { progress }) if progress.done
+        ));
+
+        let after: Vec<Vec<u8>> = sources.iter().map(|p| std::fs::read(p).unwrap()).collect();
+        assert_eq!(before, after, "source files are never modified");
+    }
+
+    #[test]
+    fn rescan_skips_unchanged_files_and_tracks_changes() {
+        let h = Harness::new();
+        let kept = h.write("a.jpg", &shot_jpeg(0, 0));
+        h.write("b.jpg", &shot_jpeg(0, 1));
+        let gone = h.write("c.jpg", &shot_jpeg(0, 2));
+        h.import();
+        let groups_before = h.groups();
+        let photos_before = h.photos();
+        h.sink.take();
+
+        let progress = h.import();
+        assert_eq!((progress.processed, progress.failed), (3, 0));
+        assert!(
+            photo_events(&h.sink.take()).is_empty(),
+            "nothing re-imported"
+        );
+        assert_eq!(
+            h.groups().iter().map(|g| g.id).collect::<Vec<_>>(),
+            groups_before.iter().map(|g| g.id).collect::<Vec<_>>(),
+            "regroup keeps group ids"
+        );
+
+        std::fs::remove_file(&gone).unwrap();
+        let bigger = jpeg_with_exif(
+            &RgbImage::from_pixel(64, 48, image::Rgb([200, 10, 10])),
+            &ExifSpec {
+                date_time_original: Some("2026:10:04 08:00:00"),
+                ..ExifSpec::default()
+            },
+        );
+        std::fs::write(&kept, bigger).unwrap();
+        h.import();
+
+        let a = h.photo_named("a.jpg");
+        let c = h.photo_named("c.jpg");
+        assert_eq!(a.import_state, ImportState::Ready);
+        assert_eq!(a.shot_at.as_deref(), Some("2026-10-04T08:00:00"));
+        assert_eq!(a.width, Some(64));
+        assert_eq!(a.id, photos_before[0].id, "same row keeps its id");
+        assert_eq!(c.import_state, ImportState::Missing);
+        assert_eq!(c.group_id, None);
+        assert_eq!(h.groups().len(), 2);
+    }
+
+    #[test]
+    fn filters_and_review_state() {
+        let h = Harness::new();
+        h.write("a.jpg", &shot_jpeg(0, 0));
+        h.write("b.jpg", &shot_jpeg(2, 0));
+        h.import();
+        let [a, b] = [h.photo_named("a.jpg").id, h.photo_named("b.jpg").id];
+
+        repo::set_status(&mut h.state.db.lock(), &[b], PickStatus::Picked).unwrap();
+        repo::set_rating(&h.state.db.lock(), a, 4).unwrap();
+        let picked = h.photos_where(&PhotoFilter {
+            status: Some(PickStatus::Picked),
+            ..PhotoFilter::default()
+        });
+        assert_eq!(picked.iter().map(|p| p.id).collect::<Vec<_>>(), vec![b]);
+        assert_eq!(h.photo_named("a.jpg").rating, 4);
+        assert!(matches!(
+            repo::set_status(
+                &mut h.state.db.lock(),
+                &[a, PhotoId(999)],
+                PickStatus::Rejected
+            ),
+            Err(crate::error::AppError::NotFound(_))
+        ));
+        assert_eq!(
+            h.photo_named("a.jpg").status,
+            PickStatus::Unreviewed,
+            "all or nothing"
+        );
+
+        let days = repo::list_days(&h.state.db.lock()).unwrap();
+        assert_eq!(days.len(), 1);
+        assert_eq!(
+            (days[0].day.as_str(), days[0].photo_count),
+            ("2026-10-03", 2)
+        );
+        let none = h.photos_where(&PhotoFilter {
+            day: Some("2026-10-04".to_owned()),
+            ..PhotoFilter::default()
+        });
+        assert!(none.is_empty());
+
+        let roots = repo::list_roots(&h.state.db.lock()).unwrap();
+        assert_eq!(roots.len(), 1);
+        assert_eq!(roots[0].photo_count, 2);
+        let again = repo::add_root(&h.state.db.lock(), &h.root.path).unwrap();
+        assert_eq!(again.id, h.root.id, "adding the same folder is idempotent");
+
+        let removed = repo::remove_root(&mut h.state.db.lock(), h.root.id).unwrap();
+        assert_eq!(removed.len(), 2);
+        assert!(h.photos().is_empty());
+        assert!(h.groups().is_empty());
+    }
+
+    #[test]
+    fn one_import_per_root_at_a_time() {
+        let tracker = ImportTracker::default();
+        let ticket = tracker.begin(RootId(1)).unwrap();
+        assert!(tracker.begin(RootId(1)).is_none());
+        assert!(tracker.begin(RootId(2)).is_some());
+        tracker.cancel(RootId(1));
+        assert!(ticket.is_cancelled());
+        drop(ticket);
+        assert!(tracker.begin(RootId(1)).is_some());
+    }
+}

@@ -35,7 +35,12 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let paths = AppPaths::create(&app.path().app_cache_dir()?)?;
     let db = db::Db::open(&data_dir.join("pictax.sqlite3"))?;
     let events: Arc<dyn EventSink> = Arc::new(TauriSink(app.handle().clone()));
-    app.manage(AppState { db, paths, events });
+    app.manage(AppState {
+        db,
+        paths,
+        events,
+        imports: library::import::ImportTracker::default(),
+    });
     Ok(())
 }
 

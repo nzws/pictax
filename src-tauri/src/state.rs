@@ -4,6 +4,7 @@ use std::sync::Arc;
 use crate::db::Db;
 use crate::error::AppResult;
 use crate::events::EventSink;
+use crate::library::import::ImportTracker;
 
 /// On-disk locations the app owns. Source photos are never written; everything the app
 /// generates lives under `cache`.
@@ -42,4 +43,5 @@ pub struct AppState {
     pub db: Db,
     pub paths: AppPaths,
     pub events: Arc<dyn EventSink>,
+    pub imports: ImportTracker,
 }

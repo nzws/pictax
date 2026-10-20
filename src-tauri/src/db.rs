@@ -41,6 +41,40 @@ impl Db {
     }
 }
 
+/// Implements `ToSql`/`FromSql` for a fieldless enum stored as a TEXT column, using the
+/// same spelling as the `CHECK` constraint in the schema.
+macro_rules! text_enum_sql {
+    ($ty:ty { $($variant:ident => $text:literal),+ $(,)? }) => {
+        impl $ty {
+            pub const fn as_sql(self) -> &'static str {
+                match self {
+                    $(Self::$variant => $text,)+
+                }
+            }
+        }
+
+        impl rusqlite::types::ToSql for $ty {
+            fn to_sql(&self) -> rusqlite::Result<rusqlite::types::ToSqlOutput<'_>> {
+                Ok(self.as_sql().into())
+            }
+        }
+
+        impl rusqlite::types::FromSql for $ty {
+            fn column_result(
+                value: rusqlite::types::ValueRef<'_>,
+            ) -> rusqlite::types::FromSqlResult<Self> {
+                match value.as_str()? {
+                    $($text => Ok(Self::$variant),)+
+                    other => Err(rusqlite::types::FromSqlError::Other(
+                        format!("unknown {} value: {other}", stringify!($ty)).into(),
+                    )),
+                }
+            }
+        }
+    };
+}
+pub(crate) use text_enum_sql;
+
 #[cfg(test)]
 mod tests {
     use super::*;
