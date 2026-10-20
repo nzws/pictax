@@ -19,6 +19,7 @@
     "playwright-report",
     "test-results",
     ".audit",
-    "docs/instagram_photo_workflow_spec.md"
+    "docs/instagram_photo_workflow_spec.md",
+    "src-tauri/tests/fixtures"
   ]
 }

@@ -5,6 +5,7 @@ mod error;
 mod events;
 mod grouping;
 mod ids;
+mod imaging;
 mod library;
 mod publish;
 mod settings;

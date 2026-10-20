@@ -24,7 +24,7 @@ pub enum AppEvent {
     DraftsChanged,
     #[serde(rename_all = "camelCase")]
     JobChanged {
-        job: JobSummary,
+        job: Box<JobSummary>,
     },
 }
 

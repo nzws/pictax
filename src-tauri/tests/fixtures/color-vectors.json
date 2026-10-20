@@ -1,0 +1,1082 @@
+[
+  {
+    "adjustments": {
+      "exposure": 0.0,
+      "contrast": 0.0,
+      "saturation": 0.0,
+      "temperature": 0.0
+    },
+    "input": [
+      0,
+      0,
+      0
+    ],
+    "output": [
+      0,
+      0,
+      0
+    ]
+  },
+  {
+    "adjustments": {
+      "exposure": 0.0,
+      "contrast": 0.0,
+      "saturation": 0.0,
+      "temperature": 0.0
+    },
+    "input": [
+      255,
+      255,
+      255
+    ],
+    "output": [
+      255,
+      255,
+      255
+    ]
+  },
+  {
+    "adjustments": {
+      "exposure": 0.0,
+      "contrast": 0.0,
+      "saturation": 0.0,
+      "temperature": 0.0
+    },
+    "input": [
+      128,
+      128,
+      128
+    ],
+    "output": [
+      128,
+      128,
+      128
+    ]
+  },
+  {
+    "adjustments": {
+      "exposure": 0.0,
+      "contrast": 0.0,
+      "saturation": 0.0,
+      "temperature": 0.0
+    },
+    "input": [
+      200,
+      120,
+      40
+    ],
+    "output": [
+      200,
+      120,
+      40
+    ]
+  },
+  {
+    "adjustments": {
+      "exposure": 0.0,
+      "contrast": 0.0,
+      "saturation": 0.0,
+      "temperature": 0.0
+    },
+    "input": [
+      12,
+      90,
+      230
+    ],
+    "output": [
+      12,
+      90,
+      230
+    ]
+  },
+  {
+    "adjustments": {
+      "exposure": 0.0,
+      "contrast": 0.0,
+      "saturation": 0.0,
+      "temperature": 0.0
+    },
+    "input": [
+      250,
+      5,
+      140
+    ],
+    "output": [
+      250,
+      5,
+      140
+    ]
+  },
+  {
+    "adjustments": {
+      "exposure": 1.0,
+      "contrast": 0.0,
+      "saturation": 0.0,
+      "temperature": 0.0
+    },
+    "input": [
+      0,
+      0,
+      0
+    ],
+    "output": [
+      0,
+      0,
+      0
+    ]
+  },
+  {
+    "adjustments": {
+      "exposure": 1.0,
+      "contrast": 0.0,
+      "saturation": 0.0,
+      "temperature": 0.0
+    },
+    "input": [
+      255,
+      255,
+      255
+    ],
+    "output": [
+      255,
+      255,
+      255
+    ]
+  },
+  {
+    "adjustments": {
+      "exposure": 1.0,
+      "contrast": 0.0,
+      "saturation": 0.0,
+      "temperature": 0.0
+    },
+    "input": [
+      128,
+      128,
+      128
+    ],
+    "output": [
+      176,
+      176,
+      176
+    ]
+  },
+  {
+    "adjustments": {
+      "exposure": 1.0,
+      "contrast": 0.0,
+      "saturation": 0.0,
+      "temperature": 0.0
+    },
+    "input": [
+      200,
+      120,
+      40
+    ],
+    "output": [
+      255,
+      165,
+      58
+    ]
+  },
+  {
+    "adjustments": {
+      "exposure": 1.0,
+      "contrast": 0.0,
+      "saturation": 0.0,
+      "temperature": 0.0
+    },
+    "input": [
+      12,
+      90,
+      230
+    ],
+    "output": [
+      21,
+      125,
+      255
+    ]
+  },
+  {
+    "adjustments": {
+      "exposure": 1.0,
+      "contrast": 0.0,
+      "saturation": 0.0,
+      "temperature": 0.0
+    },
+    "input": [
+      250,
+      5,
+      140
+    ],
+    "output": [
+      255,
+      10,
+      192
+    ]
+  },
+  {
+    "adjustments": {
+      "exposure": -1.5,
+      "contrast": 0.0,
+      "saturation": 0.0,
+      "temperature": 0.0
+    },
+    "input": [
+      0,
+      0,
+      0
+    ],
+    "output": [
+      0,
+      0,
+      0
+    ]
+  },
+  {
+    "adjustments": {
+      "exposure": -1.5,
+      "contrast": 0.0,
+      "saturation": 0.0,
+      "temperature": 0.0
+    },
+    "input": [
+      255,
+      255,
+      255
+    ],
+    "output": [
+      160,
+      160,
+      160
+    ]
+  },
+  {
+    "adjustments": {
+      "exposure": -1.5,
+      "contrast": 0.0,
+      "saturation": 0.0,
+      "temperature": 0.0
+    },
+    "input": [
+      128,
+      128,
+      128
+    ],
+    "output": [
+      78,
+      78,
+      78
+    ]
+  },
+  {
+    "adjustments": {
+      "exposure": -1.5,
+      "contrast": 0.0,
+      "saturation": 0.0,
+      "temperature": 0.0
+    },
+    "input": [
+      200,
+      120,
+      40
+    ],
+    "output": [
+      125,
+      73,
+      21
+    ]
+  },
+  {
+    "adjustments": {
+      "exposure": -1.5,
+      "contrast": 0.0,
+      "saturation": 0.0,
+      "temperature": 0.0
+    },
+    "input": [
+      12,
+      90,
+      230
+    ],
+    "output": [
+      4,
+      53,
+      144
+    ]
+  },
+  {
+    "adjustments": {
+      "exposure": -1.5,
+      "contrast": 0.0,
+      "saturation": 0.0,
+      "temperature": 0.0
+    },
+    "input": [
+      250,
+      5,
+      140
+    ],
+    "output": [
+      157,
+      2,
+      86
+    ]
+  },
+  {
+    "adjustments": {
+      "exposure": 0.0,
+      "contrast": 40.0,
+      "saturation": 0.0,
+      "temperature": 0.0
+    },
+    "input": [
+      0,
+      0,
+      0
+    ],
+    "output": [
+      0,
+      0,
+      0
+    ]
+  },
+  {
+    "adjustments": {
+      "exposure": 0.0,
+      "contrast": 40.0,
+      "saturation": 0.0,
+      "temperature": 0.0
+    },
+    "input": [
+      255,
+      255,
+      255
+    ],
+    "output": [
+      255,
+      255,
+      255
+    ]
+  },
+  {
+    "adjustments": {
+      "exposure": 0.0,
+      "contrast": 40.0,
+      "saturation": 0.0,
+      "temperature": 0.0
+    },
+    "input": [
+      128,
+      128,
+      128
+    ],
+    "output": [
+      128,
+      128,
+      128
+    ]
+  },
+  {
+    "adjustments": {
+      "exposure": 0.0,
+      "contrast": 40.0,
+      "saturation": 0.0,
+      "temperature": 0.0
+    },
+    "input": [
+      200,
+      120,
+      40
+    ],
+    "output": [
+      229,
+      117,
+      5
+    ]
+  },
+  {
+    "adjustments": {
+      "exposure": 0.0,
+      "contrast": 40.0,
+      "saturation": 0.0,
+      "temperature": 0.0
+    },
+    "input": [
+      12,
+      90,
+      230
+    ],
+    "output": [
+      0,
+      75,
+      255
+    ]
+  },
+  {
+    "adjustments": {
+      "exposure": 0.0,
+      "contrast": 40.0,
+      "saturation": 0.0,
+      "temperature": 0.0
+    },
+    "input": [
+      250,
+      5,
+      140
+    ],
+    "output": [
+      255,
+      0,
+      145
+    ]
+  },
+  {
+    "adjustments": {
+      "exposure": 0.0,
+      "contrast": -60.0,
+      "saturation": 0.0,
+      "temperature": 0.0
+    },
+    "input": [
+      0,
+      0,
+      0
+    ],
+    "output": [
+      77,
+      77,
+      77
+    ]
+  },
+  {
+    "adjustments": {
+      "exposure": 0.0,
+      "contrast": -60.0,
+      "saturation": 0.0,
+      "temperature": 0.0
+    },
+    "input": [
+      255,
+      255,
+      255
+    ],
+    "output": [
+      179,
+      179,
+      179
+    ]
+  },
+  {
+    "adjustments": {
+      "exposure": 0.0,
+      "contrast": -60.0,
+      "saturation": 0.0,
+      "temperature": 0.0
+    },
+    "input": [
+      128,
+      128,
+      128
+    ],
+    "output": [
+      128,
+      128,
+      128
+    ]
+  },
+  {
+    "adjustments": {
+      "exposure": 0.0,
+      "contrast": -60.0,
+      "saturation": 0.0,
+      "temperature": 0.0
+    },
+    "input": [
+      200,
+      120,
+      40
+    ],
+    "output": [
+      157,
+      125,
+      93
+    ]
+  },
+  {
+    "adjustments": {
+      "exposure": 0.0,
+      "contrast": -60.0,
+      "saturation": 0.0,
+      "temperature": 0.0
+    },
+    "input": [
+      12,
+      90,
+      230
+    ],
+    "output": [
+      81,
+      113,
+      169
+    ]
+  },
+  {
+    "adjustments": {
+      "exposure": 0.0,
+      "contrast": -60.0,
+      "saturation": 0.0,
+      "temperature": 0.0
+    },
+    "input": [
+      250,
+      5,
+      140
+    ],
+    "output": [
+      177,
+      78,
+      133
+    ]
+  },
+  {
+    "adjustments": {
+      "exposure": 0.0,
+      "contrast": 0.0,
+      "saturation": 50.0,
+      "temperature": 0.0
+    },
+    "input": [
+      0,
+      0,
+      0
+    ],
+    "output": [
+      0,
+      0,
+      0
+    ]
+  },
+  {
+    "adjustments": {
+      "exposure": 0.0,
+      "contrast": 0.0,
+      "saturation": 50.0,
+      "temperature": 0.0
+    },
+    "input": [
+      255,
+      255,
+      255
+    ],
+    "output": [
+      255,
+      255,
+      255
+    ]
+  },
+  {
+    "adjustments": {
+      "exposure": 0.0,
+      "contrast": 0.0,
+      "saturation": 50.0,
+      "temperature": 0.0
+    },
+    "input": [
+      128,
+      128,
+      128
+    ],
+    "output": [
+      128,
+      128,
+      128
+    ]
+  },
+  {
+    "adjustments": {
+      "exposure": 0.0,
+      "contrast": 0.0,
+      "saturation": 50.0,
+      "temperature": 0.0
+    },
+    "input": [
+      200,
+      120,
+      40
+    ],
+    "output": [
+      234,
+      114,
+      0
+    ]
+  },
+  {
+    "adjustments": {
+      "exposure": 0.0,
+      "contrast": 0.0,
+      "saturation": 50.0,
+      "temperature": 0.0
+    },
+    "input": [
+      12,
+      90,
+      230
+    ],
+    "output": [
+      0,
+      93,
+      255
+    ]
+  },
+  {
+    "adjustments": {
+      "exposure": 0.0,
+      "contrast": 0.0,
+      "saturation": 50.0,
+      "temperature": 0.0
+    },
+    "input": [
+      250,
+      5,
+      140
+    ],
+    "output": [
+      255,
+      0,
+      177
+    ]
+  },
+  {
+    "adjustments": {
+      "exposure": 0.0,
+      "contrast": 0.0,
+      "saturation": -100.0,
+      "temperature": 0.0
+    },
+    "input": [
+      0,
+      0,
+      0
+    ],
+    "output": [
+      0,
+      0,
+      0
+    ]
+  },
+  {
+    "adjustments": {
+      "exposure": 0.0,
+      "contrast": 0.0,
+      "saturation": -100.0,
+      "temperature": 0.0
+    },
+    "input": [
+      255,
+      255,
+      255
+    ],
+    "output": [
+      255,
+      255,
+      255
+    ]
+  },
+  {
+    "adjustments": {
+      "exposure": 0.0,
+      "contrast": 0.0,
+      "saturation": -100.0,
+      "temperature": 0.0
+    },
+    "input": [
+      128,
+      128,
+      128
+    ],
+    "output": [
+      128,
+      128,
+      128
+    ]
+  },
+  {
+    "adjustments": {
+      "exposure": 0.0,
+      "contrast": 0.0,
+      "saturation": -100.0,
+      "temperature": 0.0
+    },
+    "input": [
+      200,
+      120,
+      40
+    ],
+    "output": [
+      131,
+      131,
+      131
+    ]
+  },
+  {
+    "adjustments": {
+      "exposure": 0.0,
+      "contrast": 0.0,
+      "saturation": -100.0,
+      "temperature": 0.0
+    },
+    "input": [
+      12,
+      90,
+      230
+    ],
+    "output": [
+      84,
+      84,
+      84
+    ]
+  },
+  {
+    "adjustments": {
+      "exposure": 0.0,
+      "contrast": 0.0,
+      "saturation": -100.0,
+      "temperature": 0.0
+    },
+    "input": [
+      250,
+      5,
+      140
+    ],
+    "output": [
+      67,
+      67,
+      67
+    ]
+  },
+  {
+    "adjustments": {
+      "exposure": 0.0,
+      "contrast": 0.0,
+      "saturation": 0.0,
+      "temperature": 70.0
+    },
+    "input": [
+      0,
+      0,
+      0
+    ],
+    "output": [
+      0,
+      0,
+      0
+    ]
+  },
+  {
+    "adjustments": {
+      "exposure": 0.0,
+      "contrast": 0.0,
+      "saturation": 0.0,
+      "temperature": 70.0
+    },
+    "input": [
+      255,
+      255,
+      255
+    ],
+    "output": [
+      255,
+      255,
+      239
+    ]
+  },
+  {
+    "adjustments": {
+      "exposure": 0.0,
+      "contrast": 0.0,
+      "saturation": 0.0,
+      "temperature": 70.0
+    },
+    "input": [
+      128,
+      128,
+      128
+    ],
+    "output": [
+      136,
+      128,
+      119
+    ]
+  },
+  {
+    "adjustments": {
+      "exposure": 0.0,
+      "contrast": 0.0,
+      "saturation": 0.0,
+      "temperature": 70.0
+    },
+    "input": [
+      200,
+      120,
+      40
+    ],
+    "output": [
+      212,
+      120,
+      37
+    ]
+  },
+  {
+    "adjustments": {
+      "exposure": 0.0,
+      "contrast": 0.0,
+      "saturation": 0.0,
+      "temperature": 70.0
+    },
+    "input": [
+      12,
+      90,
+      230
+    ],
+    "output": [
+      13,
+      90,
+      215
+    ]
+  },
+  {
+    "adjustments": {
+      "exposure": 0.0,
+      "contrast": 0.0,
+      "saturation": 0.0,
+      "temperature": 70.0
+    },
+    "input": [
+      250,
+      5,
+      140
+    ],
+    "output": [
+      255,
+      5,
+      131
+    ]
+  },
+  {
+    "adjustments": {
+      "exposure": 0.0,
+      "contrast": 0.0,
+      "saturation": 0.0,
+      "temperature": -45.0
+    },
+    "input": [
+      0,
+      0,
+      0
+    ],
+    "output": [
+      0,
+      0,
+      0
+    ]
+  },
+  {
+    "adjustments": {
+      "exposure": 0.0,
+      "contrast": 0.0,
+      "saturation": 0.0,
+      "temperature": -45.0
+    },
+    "input": [
+      255,
+      255,
+      255
+    ],
+    "output": [
+      245,
+      255,
+      255
+    ]
+  },
+  {
+    "adjustments": {
+      "exposure": 0.0,
+      "contrast": 0.0,
+      "saturation": 0.0,
+      "temperature": -45.0
+    },
+    "input": [
+      128,
+      128,
+      128
+    ],
+    "output": [
+      123,
+      128,
+      133
+    ]
+  },
+  {
+    "adjustments": {
+      "exposure": 0.0,
+      "contrast": 0.0,
+      "saturation": 0.0,
+      "temperature": -45.0
+    },
+    "input": [
+      200,
+      120,
+      40
+    ],
+    "output": [
+      192,
+      120,
+      42
+    ]
+  },
+  {
+    "adjustments": {
+      "exposure": 0.0,
+      "contrast": 0.0,
+      "saturation": 0.0,
+      "temperature": -45.0
+    },
+    "input": [
+      12,
+      90,
+      230
+    ],
+    "output": [
+      11,
+      90,
+      239
+    ]
+  },
+  {
+    "adjustments": {
+      "exposure": 0.0,
+      "contrast": 0.0,
+      "saturation": 0.0,
+      "temperature": -45.0
+    },
+    "input": [
+      250,
+      5,
+      140
+    ],
+    "output": [
+      240,
+      5,
+      146
+    ]
+  },
+  {
+    "adjustments": {
+      "exposure": 0.4,
+      "contrast": 20.0,
+      "saturation": 15.0,
+      "temperature": 10.0
+    },
+    "input": [
+      0,
+      0,
+      0
+    ],
+    "output": [
+      0,
+      0,
+      0
+    ]
+  },
+  {
+    "adjustments": {
+      "exposure": 0.4,
+      "contrast": 20.0,
+      "saturation": 15.0,
+      "temperature": 10.0
+    },
+    "input": [
+      255,
+      255,
+      255
+    ],
+    "output": [
+      255,
+      255,
+      255
+    ]
+  },
+  {
+    "adjustments": {
+      "exposure": 0.4,
+      "contrast": 20.0,
+      "saturation": 15.0,
+      "temperature": 10.0
+    },
+    "input": [
+      128,
+      128,
+      128
+    ],
+    "output": [
+      151,
+      149,
+      147
+    ]
+  },
+  {
+    "adjustments": {
+      "exposure": 0.4,
+      "contrast": 20.0,
+      "saturation": 15.0,
+      "temperature": 10.0
+    },
+    "input": [
+      200,
+      120,
+      40
+    ],
+    "output": [
+      255,
+      136,
+      11
+    ]
+  },
+  {
+    "adjustments": {
+      "exposure": 0.4,
+      "contrast": 20.0,
+      "saturation": 15.0,
+      "temperature": 10.0
+    },
+    "input": [
+      12,
+      90,
+      230
+    ],
+    "output": [
+      0,
+      99,
+      255
+    ]
+  },
+  {
+    "adjustments": {
+      "exposure": 0.4,
+      "contrast": 20.0,
+      "saturation": 15.0,
+      "temperature": 10.0
+    },
+    "input": [
+      250,
+      5,
+      140
+    ],
+    "output": [
+      255,
+      0,
+      179
+    ]
+  }
+]

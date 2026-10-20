@@ -40,6 +40,18 @@
     "test-results"
   ],
   "rules": {
+    // Disabled rules, each with the reason it does not fit this codebase:
+    // - prefer-readonly-parameter-types: generated ts-rs bindings and React props are mutable shapes.
+    // - sort-imports / sort-keys: oxfmt sorts imports; object key order carries meaning.
+    // - prefer-default-export / no-named-export: contradict import/no-default-export (named exports only).
+    // - react-in-jsx-scope: the automatic JSX runtime needs no React import.
+    // - vitest prefer-expect-assertions / no-importing-vitest-globals / require-hook /
+    //   prefer-describe-function-title: globals are off and tests import explicitly.
+    // - group-exports / max-dependencies: arbitrary layout rules; named exports at declaration are clearer.
+    "typescript/prefer-readonly-parameter-types": "off",
+    "import/group-exports": "off",
+    "import/max-dependencies": "off",
+    "id-length": ["error", { "min": 2, "exceptions": ["_", "i", "x", "y", "K", "T"] }],
     "eqeqeq": "error",
     "no-console": [
       "error",

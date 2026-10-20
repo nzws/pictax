@@ -165,4 +165,5 @@ mod tests {
     }
 }
 
+pub mod color;
 pub mod commands;

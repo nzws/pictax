@@ -28,17 +28,15 @@ walkdir = "2"
 blake3 = "1"
 time = { version = "0.3", features = ["serde", "formatting", "parsing", "macros"] }
 uuid = { version = "1", features = ["v7", "serde"] }
+tempfile = "3"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
-[dev-dependencies]
-tempfile = "3"
 
 [lints.rust]
 unsafe_code = "forbid"
 missing_debug_implementations = "warn"
 unused_qualifications = "warn"
-unreachable_pub = "warn"
 
 [lints.clippy]
 all = { level = "deny", priority = -1 }
