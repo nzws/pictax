@@ -1,3 +1,4 @@
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
@@ -13,14 +14,26 @@ use crate::publish::testing::{FakeRenderer, Fault, FaultyPublisher, FaultyStager
 /// Like the live wiring: the Instagram side needs a signed-in account.
 #[derive(Debug)]
 struct TestBackends {
-    stager: Arc<dyn Stager>,
+    stager: Arc<FaultyStager>,
+    staging_moved_to: Arc<Mutex<Option<Arc<FaultyStager>>>>,
     publisher: Arc<dyn Publisher>,
     signed_in: Arc<AtomicBool>,
 }
 
 impl Backends for TestBackends {
     fn stager(&self, _kind: PublisherKind) -> AppResult<Arc<dyn Stager>> {
-        Ok(Arc::clone(&self.stager))
+        let moved = self.staging_moved_to.lock().unwrap().clone();
+        Ok(moved.unwrap_or_else(|| Arc::clone(&self.stager)))
+    }
+
+    fn stager_at(&self, target: &StagingTarget) -> AppResult<Arc<dyn Stager>> {
+        let moved = self.staging_moved_to.lock().unwrap().clone();
+        [Some(Arc::clone(&self.stager)), moved]
+            .into_iter()
+            .flatten()
+            .find(|stager| stager.target == *target)
+            .map(|stager| -> Arc<dyn Stager> { stager })
+            .ok_or_else(|| AppError::Invalid("no such bucket".into()))
     }
 
     fn publisher(&self, _kind: PublisherKind) -> AppResult<Arc<dyn Publisher>> {
@@ -41,6 +54,8 @@ struct World {
     events: Arc<RecordingSink>,
     publisher: Arc<FaultyPublisher>,
     stager: Arc<FaultyStager>,
+    /// Another bucket the staging settings were changed to.
+    staging_moved_to: Arc<Mutex<Option<Arc<FaultyStager>>>>,
     signed_in: Arc<AtomicBool>,
     dir: tempfile::TempDir,
 }
@@ -89,6 +104,7 @@ impl World {
                 dir.path().join("staging"),
                 latency,
             ))),
+            staging_moved_to: Arc::default(),
             signed_in: Arc::new(AtomicBool::new(true)),
             dir,
         }
@@ -103,7 +119,6 @@ impl World {
         let wake = Arc::new(Notify::new());
         let events: Arc<dyn EventSink> = self.events.clone();
         let renderer: Arc<dyn Renderer> = renderer.clone();
-        let stager: Arc<dyn Stager> = self.stager.clone();
         let publisher: Arc<dyn Publisher> = self.publisher.clone();
         let worker = Worker::new(
             self.db.clone(),
@@ -111,7 +126,8 @@ impl World {
             self.dir.path().join("renders"),
             renderer,
             Arc::new(TestBackends {
-                stager,
+                stager: Arc::clone(&self.stager),
+                staging_moved_to: Arc::clone(&self.staging_moved_to),
                 publisher,
                 signed_in: Arc::clone(&self.signed_in),
             }),
@@ -713,6 +729,27 @@ fn signing_out_does_not_stop_cleanup() {
     process.wake.notify_one();
     world.wait_for(id, JobState::AwaitingApproval);
     world.signed_in.store(false, Ordering::SeqCst);
+
+    world.act(&process, id, JobEvent::Cancel).unwrap();
+    world.sweep_until_clean(&process);
+    assert_eq!(staged(&world.job(id)), 0);
+}
+
+#[test]
+fn uploads_are_deleted_from_the_bucket_they_went_to_after_settings_change() {
+    let world = World::new();
+    let process = world.start(&renderer());
+    let id = world.enqueue(2);
+    process.wake.notify_one();
+    world.wait_for(id, JobState::AwaitingApproval);
+    let elsewhere = Arc::new(FaultyStager::at(
+        MockStager::new(world.dir.path().join("other-bucket"), Duration::ZERO),
+        StagingTarget::R2 {
+            endpoint: "https://other.r2.cloudflarestorage.com".into(),
+            bucket: "other".into(),
+        },
+    ));
+    *world.staging_moved_to.lock().unwrap() = Some(elsewhere);
 
     world.act(&process, id, JobEvent::Cancel).unwrap();
     world.sweep_until_clean(&process);

@@ -337,11 +337,28 @@ impl JobProgress {
     }
 }
 
+/// The bucket an upload went to. Stored with the upload so cleanup still reaches it after
+/// the staging settings change.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", tag = "kind")]
+pub enum StagingTarget {
+    /// The local directory `MockStager` copies into.
+    Mock,
+    R2 {
+        endpoint: String,
+        bucket: String,
+    },
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StagedAsset {
     pub key: String,
     pub url: String,
+    /// `None` for uploads recorded before targets were stored. Cleanup sends those to the
+    /// job's current stager, the only place the app knew to look for them.
+    #[serde(default)]
+    pub target: Option<StagingTarget>,
 }
 
 #[derive(Debug, Clone, Serialize, TS)]
@@ -474,6 +491,23 @@ mod tests {
                 serde_json::Value::String(state.as_str().to_owned())
             );
         }
+    }
+
+    #[test]
+    fn staged_assets_recorded_before_targets_still_load() {
+        let legacy: StagedAsset =
+            serde_json::from_str(r#"{"key":"pictax/1/0-a.jpg","url":"https://cdn/x"}"#).unwrap();
+        assert_eq!(legacy.target, None);
+
+        let current = StagedAsset {
+            target: Some(StagingTarget::R2 {
+                endpoint: "https://acct.r2.cloudflarestorage.com".into(),
+                bucket: "pictax".into(),
+            }),
+            ..legacy
+        };
+        let json = serde_json::to_string(&current).unwrap();
+        assert_eq!(serde_json::from_str::<StagedAsset>(&json).unwrap(), current);
     }
 
     #[test]

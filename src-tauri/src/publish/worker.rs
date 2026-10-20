@@ -18,7 +18,7 @@ use super::render::Renderer;
 use super::stage::{Stager, staging_key};
 use super::{
     ContainerId, ItemProgress, JobEvent, JobProgress, JobState, MediaId, PublisherKind,
-    StagedAsset, next_state,
+    StagedAsset, StagingTarget, next_state,
 };
 use crate::db::Db;
 use crate::error::{AppError, AppResult};
@@ -28,8 +28,11 @@ use crate::ids::JobId;
 /// Resolves the staging bucket and Instagram account for a job's publisher kind each time
 /// they are needed, so new settings and tokens apply without restarting the worker.
 pub trait Backends: Send + Sync + std::fmt::Debug {
-    /// Never needs the Instagram sign-in, so uploads can be deleted after a logout.
+    /// Where new uploads go. Never needs the Instagram sign-in, so uploads can be deleted
+    /// after a logout.
     fn stager(&self, kind: PublisherKind) -> AppResult<Arc<dyn Stager>>;
+    /// Reaches the bucket an earlier upload went to, whatever the settings say now.
+    fn stager_at(&self, target: &StagingTarget) -> AppResult<Arc<dyn Stager>>;
     fn publisher(&self, kind: PublisherKind) -> AppResult<Arc<dyn Publisher>>;
 }
 
@@ -754,19 +757,20 @@ impl Worker {
         let Ok(job) = jobs::load(&self.inner.db.lock(), id) else {
             return false;
         };
-        let stager = match self.inner.backends.stager(job.publisher) {
-            Ok(stager) => stager,
-            Err(err) => {
-                tracing::warn!(job = %id, %err, "cannot reach staging to clean up");
-                return false;
-            }
-        };
         let mut gone = Vec::new();
         for (index, item) in job.progress.items.iter().enumerate() {
             let Some(asset) = &item.staged else {
                 continue;
             };
-            match stager.delete(asset).await {
+            let stager = match &asset.target {
+                Some(target) => self.inner.backends.stager_at(target),
+                None => self.inner.backends.stager(job.publisher),
+            };
+            let deleted = match stager {
+                Ok(stager) => stager.delete(asset).await,
+                Err(err) => Err(err),
+            };
+            match deleted {
                 Ok(()) => gone.push((index, asset.key.clone())),
                 Err(err) => {
                     tracing::warn!(job = %id, key = %asset.key, %err, "could not delete staged upload");

@@ -9,7 +9,7 @@ use aws_sdk_s3::config::{
 };
 use aws_sdk_s3::primitives::ByteStream;
 
-use super::{BoxFuture, StagedAsset};
+use super::{BoxFuture, StagedAsset, StagingTarget};
 use crate::error::{AppError, AppResult};
 use crate::ids::JobId;
 use crate::settings::StagingSettings;
@@ -80,6 +80,7 @@ impl Stager for MockStager {
             Ok(StagedAsset {
                 key: key.to_owned(),
                 url: format!("https://mock.invalid/{key}"),
+                target: Some(StagingTarget::Mock),
             })
         })
     }
@@ -98,6 +99,7 @@ impl Stager for MockStager {
 #[derive(Debug)]
 pub struct R2Stager {
     client: aws_sdk_s3::Client,
+    endpoint: String,
     bucket: String,
     public_base_url: String,
 }
@@ -152,6 +154,7 @@ impl R2Stager {
             .build();
         Ok(Self {
             client: aws_sdk_s3::Client::from_conf(config),
+            endpoint: settings.endpoint.trim().to_owned(),
             bucket: settings.bucket.trim().to_owned(),
             public_base_url: settings.public_base_url.trim_end_matches('/').to_owned(),
         })
@@ -183,6 +186,10 @@ impl Stager for R2Stager {
             Ok(StagedAsset {
                 key: key.to_owned(),
                 url: format!("{}/{key}", self.public_base_url),
+                target: Some(StagingTarget::R2 {
+                    endpoint: self.endpoint.clone(),
+                    bucket: self.bucket.clone(),
+                }),
             })
         })
     }

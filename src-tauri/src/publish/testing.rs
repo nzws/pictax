@@ -12,7 +12,7 @@ use super::publisher::{
 };
 use super::render::Renderer;
 use super::stage::{MockStager, Stager};
-use super::{BoxFuture, ContainerId, MediaId, SnapshotItem, StagedAsset};
+use super::{BoxFuture, ContainerId, MediaId, SnapshotItem, StagedAsset, StagingTarget};
 use crate::edit::Aspect;
 use crate::error::{AppError, AppResult};
 use crate::ids::PhotoId;
@@ -256,6 +256,8 @@ pub enum StageFault {
 #[derive(Debug)]
 pub struct FaultyStager {
     pub bucket: MockStager,
+    /// What uploads record as their destination.
+    pub target: StagingTarget,
     stage_calls: AtomicUsize,
     faults: Mutex<VecDeque<StageFault>>,
     failing_deletes: AtomicUsize,
@@ -263,8 +265,13 @@ pub struct FaultyStager {
 
 impl FaultyStager {
     pub fn new(bucket: MockStager) -> Self {
+        Self::at(bucket, StagingTarget::Mock)
+    }
+
+    pub fn at(bucket: MockStager, target: StagingTarget) -> Self {
         Self {
             bucket,
+            target,
             stage_calls: AtomicUsize::new(0),
             faults: Mutex::default(),
             failing_deletes: AtomicUsize::new(0),
@@ -295,7 +302,13 @@ impl Stager for FaultyStager {
             self.stage_calls.fetch_add(1, Ordering::SeqCst);
             let fault = self.faults.lock().unwrap().pop_front();
             match fault {
-                None => self.bucket.stage(local, key).await,
+                None => {
+                    let asset = self.bucket.stage(local, key).await?;
+                    Ok(StagedAsset {
+                        target: Some(self.target.clone()),
+                        ..asset
+                    })
+                }
                 Some(StageFault::Fail) => Err(AppError::Publish("injected staging failure".into())),
                 Some(StageFault::Hang) => std::future::pending().await,
             }
