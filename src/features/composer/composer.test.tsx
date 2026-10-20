@@ -1,6 +1,12 @@
-import { screen, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { setTimeout as sleep } from 'node:timers/promises';
 
+import { screen, waitFor, within } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+
+import type { Backend } from '../../api/backend';
+import { BackendError } from '../../api/backend-error';
+import type { PhotoId } from '../../bindings/PhotoId';
+import { DEFAULT_RECIPE } from '../../lib/recipe';
 import { renderApp } from '../../test/render-app';
 import type { RenderedApp } from '../../test/render-app';
 
@@ -11,6 +17,48 @@ async function openComposerWithPickedPhotos({ user }: RenderedApp): Promise<void
   await within(grid).findByRole('button', { name: /^DSC01002\.\w+、採用/u });
   await user.click(screen.getByRole('button', { name: '採用写真で下書きを作成' }));
   await screen.findByRole('textbox', { name: 'キャプション' });
+}
+
+/** Runs `gate` before every `update_draft`, which can hold the save or fail it. */
+function gateDraftSaves(backend: Backend, gate: () => Promise<void>): void {
+  const original = backend.invoke.bind(backend);
+  vi.spyOn(backend, 'invoke').mockImplementation(async (command, ...args) => {
+    if (command === 'update_draft') {
+      await gate();
+    }
+    return original(command, ...args);
+  });
+}
+
+/** A gate that fails the first `count` saves with a disk error. */
+function failFirst(count: number): () => Promise<void> {
+  let failures = 0;
+  return async () => {
+    await Promise.resolve();
+    failures += 1;
+    if (failures <= count) {
+      throw new BackendError('internal', 'ディスクに書き込めませんでした');
+    }
+  };
+}
+
+/** Longer than the composer's autosave pause, so a typed change has been sent. */
+async function afterAutosave(): Promise<void> {
+  await sleep(700);
+}
+
+async function queuedCaption(backend: Backend): Promise<string | undefined> {
+  const [job] = await backend.invoke('list_jobs');
+  return job?.caption;
+}
+
+async function draftCover(backend: Backend): Promise<PhotoId> {
+  const [draft] = await backend.invoke('list_drafts');
+  const cover = draft?.photoIds[0];
+  if (cover === undefined) {
+    throw new Error('the draft has no photos');
+  }
+  return cover;
 }
 
 function counter(label: string): string {
@@ -47,6 +95,21 @@ describe('composer', () => {
     expect(screen.getByRole('button', { name: '投稿キューへ' })).toBeEnabled();
   });
 
+  it('locks while its job is active and unlocks when the job is cancelled', async () => {
+    const app = await renderApp();
+    await openComposerWithPickedPhotos(app);
+    await app.user.click(screen.getByRole('button', { name: '投稿キューへ' }));
+    await screen.findByRole('button', { name: /^投稿キューで確認/u }, { timeout: 3000 });
+    expect(screen.getByRole('textbox', { name: 'キャプション' })).toBeDisabled();
+
+    const queue = screen.getByRole('region', { name: '投稿キュー' });
+    await app.user.click(within(queue).getByRole('button', { name: '取り消す' }));
+
+    const enqueue = await screen.findByRole('button', { name: '投稿キューへ' }, { timeout: 3000 });
+    expect(enqueue).toBeEnabled();
+    expect(screen.getByRole('textbox', { name: 'キャプション' })).toBeEnabled();
+  });
+
   it('shows the picked photos in order with the first as the cover', async () => {
     const app = await renderApp();
     await openComposerWithPickedPhotos(app);
@@ -55,5 +118,105 @@ describe('composer', () => {
     expect(items).toHaveLength(2);
     expect(items[0]).toHaveTextContent(/カバー/u);
     expect(items[1]).not.toHaveTextContent(/カバー/u);
+  });
+
+  it('queues the caption whose save was still in flight', async () => {
+    const app = await renderApp();
+    await openComposerWithPickedPhotos(app);
+    const held = Promise.withResolvers<null>();
+    gateDraftSaves(app.backend, async () => {
+      await held.promise;
+    });
+    await app.user.type(screen.getByRole('textbox', { name: 'キャプション' }), '朝の港');
+    await afterAutosave();
+
+    await app.user.click(screen.getByRole('button', { name: '投稿キューへ' }));
+    held.resolve(null);
+
+    await waitFor(async () => {
+      await expect(queuedCaption(app.backend)).resolves.toBe('朝の港');
+    });
+  });
+
+  it('keeps a caption whose save failed and sends it again before queueing', async () => {
+    const app = await renderApp();
+    await openComposerWithPickedPhotos(app);
+    gateDraftSaves(app.backend, failFirst(1));
+    await app.user.type(screen.getByRole('textbox', { name: 'キャプション' }), '朝の港');
+    await afterAutosave();
+    await screen.findByText(/ディスクに書き込めませんでした/u);
+
+    await app.user.click(screen.getByRole('button', { name: '投稿キューへ' }));
+
+    await waitFor(async () => {
+      await expect(queuedCaption(app.backend)).resolves.toBe('朝の港');
+    });
+  });
+
+  it('does not queue while the draft cannot be saved', async () => {
+    const app = await renderApp();
+    await openComposerWithPickedPhotos(app);
+    gateDraftSaves(app.backend, failFirst(Number.POSITIVE_INFINITY));
+    await app.user.type(screen.getByRole('textbox', { name: 'キャプション' }), '朝の港');
+
+    await app.user.click(screen.getByRole('button', { name: '投稿キューへ' }));
+
+    await screen.findByText('下書きを保存できなかったため、投稿キューに追加しませんでした。');
+    await expect(app.backend.invoke('list_jobs')).resolves.toStrictEqual([]);
+  });
+
+  it('asks for a title instead of saving an empty one', async () => {
+    const app = await renderApp();
+    await openComposerWithPickedPhotos(app);
+    const [before] = await app.backend.invoke('list_drafts');
+
+    await app.user.clear(screen.getByRole('textbox', { name: '下書きのタイトル' }));
+    await afterAutosave();
+
+    expect(screen.getByRole('alert')).toHaveTextContent('タイトルを入力してください。');
+    expect(screen.getByRole('button', { name: '投稿キューへ' })).toBeDisabled();
+    const [draft] = await app.backend.invoke('list_drafts');
+    expect(draft?.title).toBe(before?.title);
+  });
+
+  it('previews each photo with its saved edit, cropped to the draft aspect', async () => {
+    const app = await renderApp();
+    await openComposerWithPickedPhotos(app);
+    const post = screen.getByRole('figure', { name: '投稿プレビュー' });
+    const cover = async (): Promise<string | null> => {
+      const image = await within(post).findByRole('img', { name: '1枚目' });
+      return image.getAttribute('src');
+    };
+    const coverPhoto = await draftCover(app.backend);
+    await waitFor(async () => {
+      await expect(cover()).resolves.toBe(
+        app.backend.fileUrl(
+          await app.backend.invoke('get_render_preview', {
+            photoId: coverPhoto,
+            aspect: 'portrait',
+          }),
+        ),
+      );
+    });
+
+    await app.backend.invoke('save_recipe', {
+      photoId: coverPhoto,
+      recipe: { ...DEFAULT_RECIPE, adjustments: { ...DEFAULT_RECIPE.adjustments, exposure: 1 } },
+    });
+    const edited = app.backend.fileUrl(
+      await app.backend.invoke('get_render_preview', { photoId: coverPhoto, aspect: 'portrait' }),
+    );
+    await waitFor(async () => {
+      await expect(cover()).resolves.toBe(edited);
+    });
+
+    await app.user.click(screen.getByRole('button', { name: '1:1（正方形）' }));
+    const square = app.backend.fileUrl(
+      await app.backend.invoke('get_render_preview', { photoId: coverPhoto, aspect: 'square' }),
+    );
+    expect(square).not.toBe(edited);
+    await waitFor(async () => {
+      await expect(cover()).resolves.toBe(square);
+    });
   });
 });

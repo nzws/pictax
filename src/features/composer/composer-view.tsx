@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { toast } from 'sonner';
 
 import { attempt, useBackend } from '../../app/backend-context';
@@ -7,9 +7,8 @@ import { useBackendQuery } from '../../app/use-backend-query';
 import type { Aspect } from '../../bindings/Aspect';
 import type { Draft } from '../../bindings/Draft';
 import type { DraftId } from '../../bindings/DraftId';
-import type { DraftPatch } from '../../bindings/DraftPatch';
 import type { PhotoId } from '../../bindings/PhotoId';
-import { draftIssues } from '../../lib/caption';
+import { TITLE_MAX_CHARS, draftIssues, titleError } from '../../lib/caption';
 import { JOB_STATE } from '../../lib/job-state';
 import { Button } from '../../ui/button';
 import { Segmented } from '../../ui/segmented';
@@ -17,8 +16,7 @@ import { ConfirmDialog } from '../../ui/sheet';
 import { CaptionField, IssueList } from './caption-field';
 import { CarouselPreview } from './carousel-preview';
 import { SortableItems } from './sortable-items';
-
-const SAVE_DELAY_MS = 500;
+import { useDraftWriter } from './use-draft-writer';
 
 const ASPECT_OPTIONS = [
   { value: 'portrait', label: '4:5', title: '4:5（縦長）' },
@@ -26,63 +24,44 @@ const ASPECT_OPTIONS = [
   { value: 'landscape', label: '1.91:1', title: '1.91:1（横長）' },
 ] as const;
 
-/** Text fields typed locally and saved after a pause; `flush` saves now. */
-function useDraftText(draft: Draft): {
+/** The draft title, editable in place; an invalid title shows why and is not saved. */
+function TitleField({
+  title,
+  locked,
+  onChange,
+  onSave,
+}: {
   title: string;
-  caption: string;
-  changeTitle: (title: string) => void;
-  changeCaption: (caption: string) => void;
-  flush: () => Promise<void>;
-} {
-  const backend = useBackend();
-  const [title, setTitle] = useState(draft.title);
-  const [caption, setCaption] = useState(draft.caption);
-  const pending = useRef<DraftPatch>({});
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const draftId = draft.id;
-
-  const flush = useCallback(async (): Promise<void> => {
-    if (timer.current !== null) {
-      clearTimeout(timer.current);
-      timer.current = null;
-    }
-    const patch = pending.current;
-    pending.current = {};
-    if (Object.keys(patch).length > 0) {
-      await attempt(backend.invoke('update_draft', { draftId, patch }));
-    }
-  }, [backend, draftId]);
-
-  useEffect(
-    () => () => {
-      void flush();
-    },
-    [flush],
+  locked: boolean;
+  onChange: (title: string) => void;
+  /** Receives each valid title, trimmed as the backend stores it. */
+  onSave: (title: string) => void;
+}): React.JSX.Element {
+  const issue = titleError(title);
+  return (
+    <label className="flex min-w-0 flex-1 items-center gap-2">
+      <span className="sr-only">下書きのタイトル</span>
+      <input
+        value={title}
+        disabled={locked}
+        maxLength={TITLE_MAX_CHARS}
+        aria-invalid={issue !== null}
+        onChange={(event) => {
+          const next = event.target.value;
+          onChange(next);
+          if (titleError(next) === null) {
+            onSave(next.trim());
+          }
+        }}
+        className="hover:border-line focus:border-accent focus:bg-well aria-invalid:border-reject/60 h-7 w-full max-w-2xl rounded-md border border-transparent bg-transparent px-2 text-[14px] font-semibold tracking-[-0.01em] outline-none"
+      />
+      {issue === null ? null : (
+        <span role="alert" className="text-reject text-2xs shrink-0">
+          {issue}
+        </span>
+      )}
+    </label>
   );
-
-  const queue = (patch: DraftPatch): void => {
-    pending.current = { ...pending.current, ...patch };
-    if (timer.current !== null) {
-      clearTimeout(timer.current);
-    }
-    timer.current = setTimeout(() => {
-      void flush();
-    }, SAVE_DELAY_MS);
-  };
-
-  return {
-    title,
-    caption,
-    changeTitle: (next) => {
-      setTitle(next);
-      queue({ title: next });
-    },
-    changeCaption: (next) => {
-      setCaption(next);
-      queue({ caption: next });
-    },
-    flush,
-  };
 }
 
 function Composer({ draft }: { draft: Draft }): React.JSX.Element {
@@ -90,7 +69,9 @@ function Composer({ draft }: { draft: Draft }): React.JSX.Element {
   const navigate = useApp((state) => state.navigate);
   const setQueueOpen = useApp((state) => state.setQueueOpen);
   const job = useApp((state) => state.jobs.find((candidate) => candidate.id === draft.activeJobId));
-  const text = useDraftText(draft);
+  const writer = useDraftWriter(draft.id);
+  const [title, setTitle] = useState(draft.title);
+  const [caption, setCaption] = useState(draft.caption);
   const [items, setItems] = useState<readonly PhotoId[]>(draft.photoIds);
   const [aspect, setAspect] = useState<Aspect>(draft.aspect);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -107,12 +88,13 @@ function Composer({ draft }: { draft: Draft }): React.JSX.Element {
   const unavailable = new Set(
     draft.issues.flatMap((issue) => (issue.kind === 'photoUnavailable' ? [issue.photoId] : [])),
   );
-  const issues = draftIssues(text.caption, items, (id) => !unavailable.has(id));
+  const issues = draftIssues(caption, items, (id) => !unavailable.has(id));
+  const titleIssue = titleError(title);
   const locked = job !== undefined;
 
   const saveItems = (next: readonly PhotoId[]): void => {
     setItems(next);
-    void attempt(backend.invoke('set_draft_items', { draftId: draft.id, photoIds: [...next] }));
+    writer.change({ items: next }, 'now');
   };
 
   const remove = async (): Promise<void> => {
@@ -124,7 +106,11 @@ function Composer({ draft }: { draft: Draft }): React.JSX.Element {
 
   const enqueue = async (): Promise<void> => {
     setBusy(true);
-    await text.flush();
+    if (!(await writer.flush())) {
+      setBusy(false);
+      toast.error('下書きを保存できなかったため、投稿キューに追加しませんでした。');
+      return;
+    }
     const queued = await attempt(backend.invoke('enqueue_draft', { draftId: draft.id }));
     setBusy(false);
     if (queued !== undefined) {
@@ -139,16 +125,12 @@ function Composer({ draft }: { draft: Draft }): React.JSX.Element {
         <Button tone="quiet" icon="chevronLeft" onClick={() => navigate({ kind: 'library' })}>
           ライブラリ
         </Button>
-        <label className="flex min-w-0 flex-1 items-center">
-          <span className="sr-only">下書きのタイトル</span>
-          <input
-            value={text.title}
-            disabled={locked}
-            maxLength={120}
-            onChange={(event) => text.changeTitle(event.target.value)}
-            className="hover:border-line focus:border-accent focus:bg-well h-7 w-full max-w-2xl rounded-md border border-transparent bg-transparent px-2 text-[14px] font-semibold tracking-[-0.01em] outline-none"
-          />
-        </label>
+        <TitleField
+          title={title}
+          locked={locked}
+          onChange={setTitle}
+          onSave={(next) => writer.change({ patch: { title: next } }, 'later')}
+        />
         <Button tone="quiet" icon="trash" disabled={locked} onClick={() => setConfirmDelete(true)}>
           削除
         </Button>
@@ -179,8 +161,8 @@ function Composer({ draft }: { draft: Draft }): React.JSX.Element {
             ids={items}
             photos={photos}
             aspect={aspect}
-            caption={text.caption}
-            title={text.title}
+            caption={caption}
+            title={title}
           />
         </section>
         <section
@@ -195,15 +177,16 @@ function Composer({ draft }: { draft: Draft }): React.JSX.Element {
               value={aspect}
               onChange={(next) => {
                 setAspect(next);
-                void attempt(
-                  backend.invoke('update_draft', { draftId: draft.id, patch: { aspect: next } }),
-                );
+                writer.change({ patch: { aspect: next } }, 'now');
               }}
             />
           </div>
           <CaptionField
-            caption={text.caption}
-            onChange={(next) => text.changeCaption(next)}
+            caption={caption}
+            onChange={(next) => {
+              setCaption(next);
+              writer.change({ patch: { caption: next } }, 'later');
+            }}
             disabled={locked}
           />
           <IssueList issues={issues} />
@@ -213,7 +196,7 @@ function Composer({ draft }: { draft: Draft }): React.JSX.Element {
                 tone="primary"
                 icon="send"
                 className="h-9 text-[13px]"
-                disabled={issues.length > 0 || busy}
+                disabled={issues.length > 0 || titleIssue !== null || busy}
                 onClick={() => {
                   void enqueue();
                 }}
@@ -235,7 +218,7 @@ function Composer({ draft }: { draft: Draft }): React.JSX.Element {
         open={confirmDelete}
         onOpenChange={setConfirmDelete}
         title="下書きを削除しますか？"
-        description={`「${text.title}」を削除します。写真と編集内容はライブラリに残ります。`}
+        description={`「${title}」を削除します。写真と編集内容はライブラリに残ります。`}
         confirmLabel="削除"
         onConfirm={() => {
           setConfirmDelete(false);

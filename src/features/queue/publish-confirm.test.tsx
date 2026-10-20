@@ -40,7 +40,6 @@ describe('publish confirmation', () => {
     const dialog = await screen.findByRole('alertdialog', { name: 'この内容で公開しますか？' });
     expect(dialog).toHaveTextContent('朝の港 #helsinki');
     expect(dialog).toHaveTextContent('2枚（1枚目がカバー）');
-    expect(within(dialog).getByRole('img', { name: 'カバー写真' })).toBeInTheDocument();
     expect(approvals()).toHaveLength(0);
 
     await app.user.click(within(dialog).getByRole('button', { name: 'キャンセル' }));
@@ -61,9 +60,32 @@ describe('publish confirmation', () => {
 
     await screen.findByText('公開済み', { selector: 'span' }, { timeout: 3000 });
     expect(approvals()).toStrictEqual([['approve_publish', { jobId: job.id }]]);
-    expect(screen.getByRole('link', { name: 'Instagram で見る' })).toHaveAttribute(
+    const permalink = screen.getByRole('link', { name: 'Instagram で見る' });
+    expect(permalink).toHaveAttribute(
       'href',
       expect.stringMatching(/^https:\/\/www\.instagram\.com\/p\//u),
+    );
+
+    const opened = vi.spyOn(app.backend, 'openExternal').mockResolvedValue();
+    await app.user.click(permalink);
+    expect(opened).toHaveBeenCalledWith(permalink.getAttribute('href'));
+  });
+
+  it('shows the frozen rendered images that will be posted', async () => {
+    const app = await renderApp();
+    await jobAwaitingApproval(app);
+    const [job] = await app.backend.invoke('list_jobs');
+
+    await app.user.click(screen.getByRole('button', { name: '公開する' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'この内容で公開しますか？' });
+
+    const shown = within(dialog)
+      .getAllByRole('img')
+      .map((image) => image.getAttribute('src'));
+    expect(shown).toStrictEqual(job?.renderedPaths.map((path) => app.backend.fileUrl(path)));
+    expect(shown).toHaveLength(2);
+    expect(within(dialog).getByRole('img', { name: 'カバー写真' })).toBe(
+      within(dialog).getAllByRole('img')[0],
     );
   });
 });

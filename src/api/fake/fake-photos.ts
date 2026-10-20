@@ -1,3 +1,4 @@
+import type { Aspect } from '../../bindings/Aspect';
 import type { DaySummary } from '../../bindings/DaySummary';
 import type { EditRecipe } from '../../bindings/EditRecipe';
 import type { GroupId } from '../../bindings/GroupId';
@@ -8,9 +9,10 @@ import type { PhotoId } from '../../bindings/PhotoId';
 import type { PhotoSummary } from '../../bindings/PhotoSummary';
 import type { PickStatus } from '../../bindings/PickStatus';
 import type { RootId } from '../../bindings/RootId';
+import { ASPECT_RATIO } from '../../lib/geometry';
 import { rootId } from '../../lib/ids';
 import { DEFAULT_RECIPE, isValidRecipe, sameRecipe } from '../../lib/recipe';
-import { shotSvg, svgDataUrl } from './fake-images';
+import { renderedSvg, shotSvg, svgDataUrl } from './fake-images';
 import { SEED_ROOT_PATH, generateLibrary } from './fake-library';
 import type { GeneratedLibrary } from './fake-library';
 import { byShotTime, dayOf, fail, now } from './fake-store';
@@ -19,6 +21,7 @@ import { WORST_ROOT_PATH, WORST_SCALE, worstLibrary } from './fake-worst';
 
 const THUMB_EDGE = 480;
 const PREVIEW_EDGE = 1600;
+const RENDER_PREVIEW_WIDTH = 540;
 const FAKE_PATH = /^fake:\/\/(?<size>thumb|preview)\/(?<id>\d+)$/u;
 
 export interface ImportPacing {
@@ -255,6 +258,21 @@ export class FakePhotos {
   previewPath(id: PhotoId): string {
     this.#store.photo(id);
     return `fake://preview/${id}`;
+  }
+
+  /** `get_render_preview`: a path per photo, aspect and recipe, like the Rust cache key. */
+  renderPreview(id: PhotoId, aspect: Aspect | null): string {
+    const photo = this.#store.photo(id);
+    const recipe = photo.recipe ?? DEFAULT_RECIPE;
+    const path = `fake://render/${id}/${aspect ?? 'original'}/${encodeURIComponent(JSON.stringify(recipe))}`;
+    if (!this.#urls.has(path)) {
+      const ratio = aspect === null ? photo.shot.width / photo.shot.height : ASPECT_RATIO[aspect];
+      this.#urls.set(
+        path,
+        svgDataUrl(renderedSvg(photo.shot, recipe, { ratio, width: RENDER_PREVIEW_WIDTH })),
+      );
+    }
+    return path;
   }
 
   getRecipe(id: PhotoId): EditRecipe {

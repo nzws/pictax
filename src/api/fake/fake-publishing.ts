@@ -7,11 +7,12 @@ import type { JobSummary } from '../../bindings/JobSummary';
 import type { PhotoId } from '../../bindings/PhotoId';
 import type { PublisherKind } from '../../bindings/PublisherKind';
 import type { ReviewResolution } from '../../bindings/ReviewResolution';
-import { draftIssues } from '../../lib/caption';
+import { draftIssues, titleError } from '../../lib/caption';
 import { draftId, jobId } from '../../lib/ids';
 import {
   ACTIVE_STATES,
   CANCELLABLE_STATES,
+  RENDERED_STATES,
   WORKING_STATES,
   advance,
   stepsBeforeApproval,
@@ -34,16 +35,38 @@ export class FakePublishing {
   readonly #store: FakeStore;
   readonly #stepMs: number;
   readonly #publisher: () => PublisherKind;
+  readonly #render: (photoId: PhotoId, aspect: Aspect) => string;
   readonly #drafts = new Map<DraftId, DraftRecord>();
   readonly #jobs = new Map<JobId, JobSummary>();
+  /** What each job froze from its draft, as `enqueue_draft` snapshots it. */
+  readonly #snapshots = new Map<JobId, { photoIds: PhotoId[]; aspect: Aspect }>();
   #nextDraft = 1;
   #nextJob = 1;
   #timer: ReturnType<typeof setTimeout> | null = null;
 
-  constructor(store: FakeStore, stepMs: number, publisher: () => PublisherKind) {
+  constructor(
+    store: FakeStore,
+    options: {
+      stepMs: number;
+      publisher: () => PublisherKind;
+      /** Renders one item for a job, like the worker's render step. */
+      render: (photoId: PhotoId, aspect: Aspect) => string;
+    },
+  ) {
     this.#store = store;
-    this.#stepMs = stepMs;
-    this.#publisher = publisher;
+    this.#stepMs = options.stepMs;
+    this.#publisher = options.publisher;
+    this.#render = options.render;
+  }
+
+  /** The job's rendered file for item `index`, or a placeholder for a photo gone from the library. */
+  #renderItem(id: JobId, index: number): string {
+    const snapshot = this.#snapshots.get(id);
+    const photoId = snapshot?.photoIds[index];
+    if (snapshot === undefined || photoId === undefined || !this.#store.isAvailable(photoId)) {
+      return `/Users/demo/Library/Caches/pictax/renders/job-${id}/${index + 1}.jpg`;
+    }
+    return this.#render(photoId, snapshot.aspect);
   }
 
   #draft(id: DraftId): DraftRecord {
@@ -96,7 +119,12 @@ export class FakePublishing {
 
   updateDraft(id: DraftId, patch: DraftPatch): Draft {
     const draft = this.#draft(id);
-    draft.title = patch.title ?? draft.title;
+    const title = patch.title?.trim();
+    const titleIssue = title === undefined ? null : titleError(title);
+    if (titleIssue !== null) {
+      fail('invalid', titleIssue);
+    }
+    draft.title = title ?? draft.title;
     draft.caption = patch.caption ?? draft.caption;
     draft.aspect = patch.aspect ?? draft.aspect;
     return this.#touch(draft);
@@ -125,7 +153,6 @@ export class FakePublishing {
   #changed(job: JobSummary): JobSummary {
     job.updatedAt = now();
     this.#store.emit({ type: 'jobChanged', job });
-    this.#store.emit({ type: 'draftsChanged' });
     this.#schedule();
     return structuredClone(job);
   }
@@ -161,6 +188,7 @@ export class FakePublishing {
     };
     this.#nextJob += 1;
     this.#jobs.set(job.id, job);
+    this.#snapshots.set(job.id, { photoIds: [...draft.photoIds], aspect: draft.aspect });
     return this.#changed(job);
   }
 
@@ -191,6 +219,10 @@ export class FakePublishing {
     };
     this.#nextJob += 1;
     this.#jobs.set(job.id, job);
+    this.#snapshots.set(job.id, { photoIds: [...view.photoIds], aspect: view.aspect });
+    if (RENDERED_STATES.has(job.state)) {
+      job.renderedPaths = view.photoIds.map((_, index) => this.#renderItem(job.id, index));
+    }
   }
 
   listJobs(): JobSummary[] {
@@ -254,7 +286,7 @@ export class FakePublishing {
       this.#timer = null;
       for (const job of this.#jobs.values()) {
         if (WORKING_STATES.has(job.state)) {
-          advance(job);
+          advance(job, (index) => this.#renderItem(job.id, index));
           this.#changed(job);
         }
       }

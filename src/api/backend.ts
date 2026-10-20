@@ -45,6 +45,7 @@ export interface Commands {
   get_recipe: (args: { photoId: PhotoId }) => EditRecipe;
   save_recipe: (args: { photoId: PhotoId; recipe: EditRecipe }) => null;
   export_photo: (args: { photoId: PhotoId }) => string;
+  get_render_preview: (args: { photoId: PhotoId; aspect: Aspect | null }) => string;
   list_drafts: () => Draft[];
   create_draft: (args: { title: string; aspect: Aspect; photoIds: PhotoId[] }) => Draft;
   update_draft: (args: { draftId: DraftId; patch: DraftPatch }) => Draft;
@@ -81,4 +82,6 @@ export interface Backend {
   /** Turns an absolute cache path into a URL an `<img>` can load. */
   fileUrl: (path: string) => string;
   pickFolder: () => Promise<string | null>;
+  /** Opens a web page in the system browser, outside the app window. */
+  openExternal: (url: string) => Promise<void>;
 }

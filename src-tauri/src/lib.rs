@@ -64,6 +64,7 @@ pub fn run() -> Result<(), tauri::Error> {
         .init();
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
         .setup(setup)
         .invoke_handler(tauri::generate_handler![
             library::commands::add_library_root,
@@ -85,6 +86,7 @@ pub fn run() -> Result<(), tauri::Error> {
             edit::commands::get_recipe,
             edit::commands::save_recipe,
             edit::commands::export_photo,
+            edit::commands::get_render_preview,
             draft::commands::list_drafts,
             draft::commands::create_draft,
             draft::commands::update_draft,

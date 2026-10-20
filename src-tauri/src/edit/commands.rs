@@ -1,6 +1,6 @@
 use tauri::State;
 
-use crate::edit::{EditRecipe, repo};
+use crate::edit::{Aspect, EditRecipe, repo};
 use crate::error::{AppError, AppResult};
 use crate::ids::PhotoId;
 use crate::state::AppState;
@@ -29,5 +29,23 @@ pub async fn export_photo(state: State<'_, AppState>, photo_id: PhotoId) -> AppR
         tauri::async_runtime::spawn_blocking(move || repo::export_photo(&db, &renders, photo_id))
             .await
             .map_err(|e| AppError::Io(std::io::Error::other(e)))??;
+    Ok(path.to_string_lossy().into_owned())
+}
+
+/// Renders the photo with its saved recipe, cropped to `aspect`, at preview size under the
+/// cache and returns its path.
+#[tauri::command]
+pub async fn get_render_preview(
+    state: State<'_, AppState>,
+    photo_id: PhotoId,
+    aspect: Option<Aspect>,
+) -> AppResult<String> {
+    let db = state.db.clone();
+    let previews = state.paths.previews.clone();
+    let path = tauri::async_runtime::spawn_blocking(move || {
+        repo::render_preview(&db, &previews, photo_id, aspect)
+    })
+    .await
+    .map_err(|e| AppError::Io(std::io::Error::other(e)))??;
     Ok(path.to_string_lossy().into_owned())
 }

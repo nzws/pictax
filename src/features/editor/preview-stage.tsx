@@ -1,14 +1,13 @@
 import { useEffect, useMemo, useRef } from 'react';
 
 import { useElementSize } from '../../app/use-element-size';
-import type { Adjustments } from '../../bindings/Adjustments';
 import type { CropRect } from '../../bindings/CropRect';
 import type { EditRecipe } from '../../bindings/EditRecipe';
 import { ColorLut } from '../../lib/color';
 import { lockedRatio, orientedSize } from '../../lib/geometry';
 import type { Size } from '../../lib/geometry';
 import { CropOverlay } from './crop-overlay';
-import { drawPreview } from './draw-preview';
+import { paintPreview } from './draw-preview';
 import { useProxyImage } from './use-proxy-image';
 import type { ProxyImage } from './use-proxy-image';
 
@@ -23,53 +22,18 @@ interface PreviewStageProps {
   onCropCommit: () => void;
 }
 
-/** The two proxy renditions: as decoded, and with the current adjustments. */
-interface Renditions {
-  original: HTMLCanvasElement;
-  adjusted: HTMLCanvasElement;
-  /** Adjustments `adjusted` was last computed for. */
-  applied: Adjustments | null;
-}
-
-function sameAdjustments(left: Adjustments, right: Adjustments): boolean {
-  return (
-    left.exposure === right.exposure &&
-    left.contrast === right.contrast &&
-    left.saturation === right.saturation &&
-    left.temperature === right.temperature
-  );
-}
-
-function useRenditions(proxy: ProxyImage | null): Renditions | null {
+/** The decoded proxy as a canvas, the source every frame is drawn from. */
+function useProxyCanvas(proxy: ProxyImage | null): HTMLCanvasElement | null {
   return useMemo(() => {
     if (proxy === null) {
       return null;
     }
-    const make = (): HTMLCanvasElement => {
-      const canvas = document.createElement('canvas');
-      canvas.width = proxy.width;
-      canvas.height = proxy.height;
-      return canvas;
-    };
-    const original = make();
-    original.getContext('2d')?.putImageData(proxy.pixels, 0, 0);
-    return { original, adjusted: make(), applied: null };
+    const canvas = document.createElement('canvas');
+    canvas.width = proxy.width;
+    canvas.height = proxy.height;
+    canvas.getContext('2d')?.putImageData(proxy.pixels, 0, 0);
+    return canvas;
   }, [proxy]);
-}
-
-/** Runs the shared LUT over the proxy, only when the adjustments actually changed. */
-function refreshAdjusted(
-  renditions: Renditions,
-  proxy: ProxyImage,
-  adjustments: Adjustments,
-): void {
-  if (renditions.applied !== null && sameAdjustments(renditions.applied, adjustments)) {
-    return;
-  }
-  const out = new ImageData(proxy.width, proxy.height);
-  new ColorLut(adjustments).applyPixels(proxy.pixels.data, out.data);
-  renditions.adjusted.getContext('2d')?.putImageData(out, 0, 0);
-  renditions.applied = adjustments;
 }
 
 function fitFrame(frame: Size | null, stage: Size): Size | null {
@@ -86,8 +50,9 @@ function fitFrame(frame: Size | null, stage: Size): Size | null {
 }
 
 /**
- * The photo with the recipe applied, drawn to a canvas from a downscaled proxy. Colour runs
- * through the shared LUT once per adjustment change; geometry is a canvas transform per frame.
+ * The photo with the recipe applied, drawn to a canvas from a downscaled proxy. Each frame is
+ * painted in the export's order: the geometry as a canvas transform, then the shared colour LUT
+ * over the resampled pixels. The canvas never holds more pixels than the proxy has.
  */
 export function PreviewStage({
   url,
@@ -100,31 +65,36 @@ export function PreviewStage({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const stage = useElementSize(stageRef);
   const proxy = useProxyImage(url);
-  const renditions = useRenditions(proxy);
+  const source = useProxyCanvas(proxy);
   const frame = proxy === null ? null : orientedSize(proxy, recipe.quarterTurns);
   const display = fitFrame(frame, stage);
   const displayWidth = display?.width ?? 0;
   const displayHeight = display?.height ?? 0;
   const { adjustments, quarterTurns, straightenDeg } = recipe;
+  const lut = useMemo(() => new ColorLut(adjustments), [adjustments]);
+  const frameWidth = frame?.width ?? 0;
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    const ready = proxy !== null && renditions !== null && canvas !== null && displayWidth > 0;
+    const context = canvas?.getContext('2d', { willReadFrequently: true }) ?? null;
+    const ready = source !== null && context !== null && displayWidth > 0;
     const handle = ready
       ? requestAnimationFrame(() => {
-          if (!showOriginal) {
-            refreshAdjusted(renditions, proxy, adjustments);
+          // Beyond the proxy's own resolution more canvas pixels add colour work, not detail.
+          const density = Math.min(
+            globalThis.devicePixelRatio,
+            Math.max(1, frameWidth / displayWidth),
+          );
+          const width = Math.round(displayWidth * density);
+          const height = Math.round(displayHeight * density);
+          if (context.canvas.width !== width || context.canvas.height !== height) {
+            context.canvas.width = width;
+            context.canvas.height = height;
           }
-          const ratio = globalThis.devicePixelRatio;
-          const width = Math.round(displayWidth * ratio);
-          const height = Math.round(displayHeight * ratio);
-          if (canvas.width !== width || canvas.height !== height) {
-            canvas.width = width;
-            canvas.height = height;
-          }
-          drawPreview(canvas, showOriginal ? renditions.original : renditions.adjusted, {
+          paintPreview(context, source, {
             quarterTurns,
             straightenDeg,
+            lut: showOriginal ? null : lut,
           });
         })
       : null;
@@ -134,11 +104,11 @@ export function PreviewStage({
       }
     };
   }, [
-    proxy,
-    renditions,
+    source,
     displayWidth,
     displayHeight,
-    adjustments,
+    frameWidth,
+    lut,
     quarterTurns,
     straightenDeg,
     showOriginal,

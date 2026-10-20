@@ -98,3 +98,37 @@ test('settings dialog', async ({ page }) => {
   await expect(dialog.getByText('未接続').first()).toBeVisible();
   await shot(page, '08-settings');
 });
+
+/** The address Instagram would redirect to for the authorization page the app opened last. */
+async function redirectFor(page: Page): Promise<string> {
+  const opened = await page.evaluate(() => document.documentElement.dataset['opened'] ?? '');
+  const state = new URL(opened).searchParams.get('state') ?? '';
+  return `https://localhost/callback?code=AQB123&state=${state}#_`;
+}
+
+test('connects an Instagram account from settings', async ({ page }) => {
+  await page.addInitScript(() => {
+    // Record the authorization page instead of leaving the app for instagram.com.
+    globalThis.open = (url) => {
+      document.documentElement.dataset['opened'] = String(url);
+      return null;
+    };
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: '設定' }).click();
+  const dialog = page.getByRole('dialog', { name: '設定' });
+  await dialog.getByLabel('アプリ ID').fill('1234567890');
+  await dialog.getByLabel('リダイレクト URI').fill('https://localhost/callback');
+  await dialog.getByLabel('アプリシークレット').fill('app-secret');
+  await dialog.getByRole('button', { name: 'Instagram に接続' }).click();
+  const redirect = dialog.getByLabel(/^移動先のアドレス/u);
+  await expect(redirect).toBeVisible();
+  await redirect.scrollIntoViewIfNeeded();
+  await shot(page, '09-settings-instagram-redirect');
+
+  await redirect.fill(await redirectFor(page));
+  await dialog.getByRole('button', { name: '接続を完了' }).click();
+  await expect(dialog.getByText('@pictax.demo')).toBeVisible();
+  await expect(dialog.getByText('設定済み')).toBeVisible();
+  await shot(page, '10-settings-instagram-connected');
+});

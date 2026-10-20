@@ -14,6 +14,9 @@ export type QueryState<T> =
 
 type Stored<T> = QueryState<T> & { key: string };
 
+/** Events that make a query stale: a list of event types, or a test on each event. */
+export type Invalidation = readonly AppEvent['type'][] | ((event: AppEvent) => boolean);
+
 /**
  * Loads `fetcher()` and reloads it when `key` changes or one of `invalidateOn` events arrives.
  * Event refetches keep the previous data on screen; a new key starts from loading.
@@ -21,12 +24,14 @@ type Stored<T> = QueryState<T> & { key: string };
 export function useBackendQuery<T>(
   key: string,
   fetcher: () => Promise<T>,
-  invalidateOn: readonly AppEvent['type'][],
+  invalidateOn: Invalidation,
 ): QueryState<T> {
   const hub = useEventHub();
   const [stored, setStored] = useState<Stored<T>>({ key, status: 'loading', data: undefined });
   const fetchLatest = useEffectEvent(fetcher);
-  const events = invalidateOn.join(',');
+  const isStale = useEffectEvent((event: AppEvent): boolean =>
+    typeof invalidateOn === 'function' ? invalidateOn(event) : invalidateOn.includes(event.type),
+  );
 
   useEffect(() => {
     let latest = 0;
@@ -52,9 +57,8 @@ export function useBackendQuery<T>(
       }
     };
     void load();
-    const wanted = new Set(events.split(','));
     const unsubscribe = hub.add((event) => {
-      if (!wanted.has(event.type) || timer !== null) {
+      if (timer !== null || !isStale(event)) {
         return;
       }
       timer = setTimeout(() => {
@@ -69,7 +73,7 @@ export function useBackendQuery<T>(
         clearTimeout(timer);
       }
     };
-  }, [hub, key, events]);
+  }, [hub, key]);
 
   if (stored.key !== key) {
     return { status: 'loading', data: undefined };

@@ -1,14 +1,49 @@
 import { useState } from 'react';
 
+import { useBackend } from '../../app/backend-context';
 import type { JobSummary } from '../../bindings/JobSummary';
 import { ConfirmDialog } from '../../ui/sheet';
 import { JobCover } from './job-cover';
 
 const PUBLISHER_LABEL = { mock: 'モック（実際には投稿しません）', instagram: 'Instagram' } as const;
 
+/** The job's frozen rendered files in carousel order: exactly the images that will be posted. */
+function RenderedStrip({ job }: { job: JobSummary }): React.JSX.Element {
+  const backend = useBackend();
+  if (job.renderedPaths.length === 0) {
+    return <JobCover job={job} className="size-24 rounded-md" />;
+  }
+  return (
+    <ol
+      aria-label="投稿する画像"
+      className="-mx-5 flex snap-x [scrollbar-width:thin] gap-1.5 overflow-x-auto px-5 pb-1"
+    >
+      {job.renderedPaths.map((path, index) => (
+        <li
+          key={path}
+          className="relative h-28 shrink-0 snap-start overflow-hidden rounded-[4px] bg-white/5"
+        >
+          <img
+            src={backend.fileUrl(path)}
+            alt={index === 0 ? 'カバー写真' : `${index + 1}枚目`}
+            draggable={false}
+            decoding="async"
+            className="block h-full w-auto"
+          />
+          {index === 0 ? (
+            <span className="text-2xs absolute bottom-1 left-1 rounded-sm bg-black/65 px-1 leading-4">
+              カバー
+            </span>
+          ) : null}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 /**
- * The only path to `approve_publish`. Shows what will go out (cover, count, caption) and
- * proceeds only on the confirm button; Escape and Cancel back out.
+ * The only path to `approve_publish`. Shows what will go out (the rendered images, count,
+ * caption) and proceeds only on the confirm button; Escape and Cancel back out.
  */
 export function PublishDialog({
   job,
@@ -42,9 +77,9 @@ export function PublishDialog({
         void confirm();
       }}
     >
-      <div className="flex gap-3.5">
-        <JobCover job={job} className="size-24 shrink-0 rounded-md" />
-        <dl className="grid min-w-0 flex-1 grid-cols-[64px_1fr] content-start gap-x-2 gap-y-1 text-[12px]">
+      <RenderedStrip job={job} />
+      <div className="mt-3.5">
+        <dl className="grid min-w-0 grid-cols-[64px_1fr] content-start gap-x-2 gap-y-1 text-[12px]">
           <dt className="text-ink-3">タイトル</dt>
           <dd className="truncate">{job.title}</dd>
           <dt className="text-ink-3">枚数</dt>

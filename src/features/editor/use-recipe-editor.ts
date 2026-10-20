@@ -6,6 +6,7 @@ import type { PhotoId } from '../../bindings/PhotoId';
 import { DEFAULT_RECIPE, sameRecipe } from '../../lib/recipe';
 import { historyReducer, initialHistory } from './history';
 import type { History } from './history';
+import { LatestSaver } from './latest-saver';
 
 const SAVE_DELAY_MS = 400;
 
@@ -33,13 +34,15 @@ function saveStateOf(saved: EditRecipe | null, present: EditRecipe): SaveState {
 
 /**
  * Loads a photo's recipe, tracks undo history and autosaves after a short pause. Mount it per
- * photo (key by photo id) so history never leaks between photos; unmounting saves at once.
+ * photo (key by photo id) so history never leaks between photos; unmounting saves the latest
+ * recipe at once, after any save still in flight.
  */
 export function useRecipeEditor(photoId: PhotoId): RecipeEditor {
   const backend = useBackend();
   const [history, dispatch] = useReducer(historyReducer, DEFAULT_RECIPE, initialHistory);
   const [saved, setSaved] = useState<EditRecipe | null>(null);
-  const unsaved = useRef<EditRecipe | null>(null);
+  const saver = useRef<LatestSaver<EditRecipe> | null>(null);
+  const latest = useRef<EditRecipe | null>(null);
   const { present } = history;
 
   useEffect(() => {
@@ -47,6 +50,13 @@ export function useRecipeEditor(photoId: PhotoId): RecipeEditor {
     const load = async (): Promise<void> => {
       const recipe = (await attempt(backend.invoke('get_recipe', { photoId }))) ?? DEFAULT_RECIPE;
       if (!cancelled) {
+        saver.current = new LatestSaver({
+          initial: recipe,
+          write: async (next) =>
+            (await attempt(backend.invoke('save_recipe', { photoId, recipe: next }))) !== undefined,
+          same: sameRecipe,
+          onAcknowledged: setSaved,
+        });
         dispatch({ type: 'load', recipe });
         setSaved(recipe);
       }
@@ -54,40 +64,23 @@ export function useRecipeEditor(photoId: PhotoId): RecipeEditor {
     void load();
     return () => {
       cancelled = true;
+      if (latest.current !== null) {
+        saver.current?.want(latest.current);
+      }
+      saver.current = null;
+      latest.current = null;
     };
   }, [backend, photoId]);
 
   useEffect(() => {
-    const persist = async (): Promise<void> => {
-      unsaved.current = null;
-      const result = await attempt(backend.invoke('save_recipe', { photoId, recipe: present }));
-      if (result !== undefined) {
-        setSaved(present);
-      }
-    };
-    const dirty = saved !== null && !sameRecipe(saved, present);
-    unsaved.current = dirty ? present : null;
-    const timer = dirty
-      ? setTimeout(() => {
-          void persist();
-        }, SAVE_DELAY_MS)
-      : null;
+    latest.current = present;
+    const timer = setTimeout(() => {
+      saver.current?.want(present);
+    }, SAVE_DELAY_MS);
     return () => {
-      if (timer !== null) {
-        clearTimeout(timer);
-      }
+      clearTimeout(timer);
     };
-  }, [backend, photoId, saved, present]);
-
-  useEffect(
-    () => () => {
-      const recipe = unsaved.current;
-      if (recipe !== null) {
-        void attempt(backend.invoke('save_recipe', { photoId, recipe }));
-      }
-    },
-    [backend, photoId],
-  );
+  }, [present]);
 
   return {
     history,

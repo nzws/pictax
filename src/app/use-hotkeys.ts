@@ -9,10 +9,17 @@ export type Hotkeys = Readonly<Record<string, (event: KeyboardEvent) => void>>;
 const TEXT_ENTRY =
   'textarea, select, [contenteditable="true"], input:not([type="range"]):not([type="checkbox"]):not([type="radio"])';
 const ARROW_OWNER = 'input[type="range"], [role="slider"], [role="radiogroup"], [role="group"]';
+/** Controls that act on Enter or Space themselves. */
+const INTERACTIVE =
+  'button, a[href], input, textarea, select, [contenteditable="true"], [role="button"], [role="menuitem"], [role="slider"], [role="tab"], [role="switch"], [role="option"], [role="checkbox"], [role="radio"]';
+/** Marks a control whose Enter and Space belong to the screen shortcuts, like a photo tile. */
+export const HOTKEY_TARGET = { 'data-hotkeys': '' } as const;
+const ACTIVATION_KEYS = new Set(['Enter', ' ']);
 
 /**
  * Whether the app should handle this key: not while typing into a field or while a modal is
- * open, and plain keys stay with sliders and segmented controls that use the arrows.
+ * open, plain keys stay with sliders and segmented controls that use the arrows, and Enter and
+ * Space stay with the focused control they activate unless it is marked with `HOTKEY_TARGET`.
  */
 export function isOutsideTyping(event: KeyboardEvent): boolean {
   const target = event.target instanceof Element ? event.target : null;
@@ -21,6 +28,15 @@ export function isOutsideTyping(event: KeyboardEvent): boolean {
   }
   const plain = !event.metaKey && !event.ctrlKey;
   if (plain && (target?.closest(ARROW_OWNER) ?? null) !== null) {
+    return false;
+  }
+  const control = target?.closest(INTERACTIVE) ?? null;
+  if (
+    plain &&
+    ACTIVATION_KEYS.has(event.key) &&
+    control !== null &&
+    !control.matches('[data-hotkeys]')
+  ) {
     return false;
   }
   return document.querySelector('[role="dialog"], [role="alertdialog"]') === null;
