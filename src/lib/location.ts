@@ -79,3 +79,10 @@ export function locationNameError(typed: string, link: LocationLink): string | n
   }
   return null;
 }
+
+/** A Google search for the Instagram location pages matching `query`. */
+export function locationSearchUrl(query: string): string {
+  const url = new URL('https://www.google.com/search');
+  url.searchParams.set('q', `site:www.instagram.com/explore/locations ${query.trim()}`);
+  return url.toString();
+}

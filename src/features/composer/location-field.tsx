@@ -1,113 +1,69 @@
+import { Combobox } from '@base-ui/react/combobox';
+import { clsx } from 'clsx';
 import { useId, useState } from 'react';
 
 import { attempt, useBackend } from '../../app/backend-context';
 import { useBackendQuery } from '../../app/use-backend-query';
 import type { LocationId } from '../../bindings/LocationId';
 import type { PostLocation } from '../../bindings/PostLocation';
-import { locationId } from '../../lib/ids';
-import { LOCATION_NAME_MAX_CHARS, locationNameError, parseLocationLink } from '../../lib/location';
+import { locationSearchUrl } from '../../lib/location';
 import { Button } from '../../ui/button';
+import { Icon } from '../../ui/icon';
 import { ConfirmDialog } from '../../ui/sheet';
+import { AddLocationDialog, LOCATION_INPUT } from './add-location-dialog';
 
-const INPUT =
-  'h-7 w-full rounded-md border border-line bg-well px-2.5 text-[12.5px] text-ink outline-none placeholder:text-ink-3 focus:border-accent aria-invalid:border-reject/60 disabled:opacity-60';
+/** A place from the history, or one of the two ways to add a new one. */
+type Choice =
+  | { kind: 'place'; location: PostLocation }
+  | { kind: 'search'; query: string }
+  | { kind: 'link' };
 
-/** Pasting the link of an Instagram location page saves the place to the history. */
-function AddLocationForm({
-  onAdded,
-  onCancel,
-}: {
-  onAdded: (location: PostLocation) => void;
-  onCancel: () => void;
-}): React.JSX.Element {
-  const backend = useBackend();
-  const linkId = useId();
-  const nameId = useId();
-  const [link, setLink] = useState('');
-  const [name, setName] = useState('');
-  const [saving, setSaving] = useState(false);
-  const parsed = parseLocationLink(link);
-  const linkIssue =
-    link.trim() === '' || parsed !== null ? null : 'Instagram の場所のリンクではありません';
-  const nameIssue = parsed === null ? null : locationNameError(name, parsed);
+const ITEM =
+  'flex h-7 cursor-default items-center gap-2 rounded-md px-2 text-[12.5px] outline-none select-none data-highlighted:bg-accent/20';
 
-  const save = async (): Promise<void> => {
-    setSaving(true);
-    const added = await attempt(backend.invoke('add_location', { link, name }));
-    setSaving(false);
-    if (added !== undefined) {
-      onAdded(added);
-    }
-  };
+function choiceKey(choice: Choice): string {
+  return choice.kind === 'place' ? `place:${choice.location.id}` : choice.kind;
+}
 
+/**
+ * What the list offers for the text typed: a Google search for it on top, then the places in
+ * the history whose name contains it. With nothing typed, or the chosen place's name, it offers
+ * adding from a link and the whole history.
+ */
+function choicesFor(query: string, history: readonly PostLocation[], chosen: PostLocation | null) {
+  const text = query.trim();
+  if (text === '' || query === chosen?.name) {
+    return [
+      { kind: 'link' },
+      ...history.map((location) => ({ kind: 'place', location }) as const),
+    ] satisfies Choice[];
+  }
+  const needle = text.toLocaleLowerCase();
+  return [
+    { kind: 'search', query: text },
+    ...history
+      .filter((location) => location.name.toLocaleLowerCase().includes(needle))
+      .map((location) => ({ kind: 'place', location }) as const),
+  ] satisfies Choice[];
+}
+
+function ChoiceLabel({ choice }: { choice: Choice }): React.JSX.Element {
+  if (choice.kind === 'place') {
+    return <span className="truncate">{choice.location.name}</span>;
+  }
   return (
-    <form
-      aria-label="場所の追加"
-      className="border-line mt-2 flex flex-col gap-2 rounded-md border p-2.5"
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (parsed !== null && nameIssue === null && !saving) {
-          void save();
-        }
-      }}
-    >
-      <div>
-        <label htmlFor={linkId} className="text-2xs text-ink-2 mb-1 block">
-          Instagram の場所ページのリンク
-        </label>
-        <input
-          id={linkId}
-          value={link}
-          placeholder="https://www.instagram.com/explore/locations/…"
-          spellCheck={false}
-          aria-invalid={linkIssue !== null}
-          onChange={(event) => setLink(event.target.value)}
-          className={INPUT}
-        />
-        {linkIssue === null ? null : (
-          <p role="alert" className="text-reject text-2xs mt-1">
-            {linkIssue}
-          </p>
-        )}
-      </div>
-      <div>
-        <label htmlFor={nameId} className="text-2xs text-ink-2 mb-1 block">
-          名前
-        </label>
-        <input
-          id={nameId}
-          value={name}
-          placeholder={parsed?.slugName ?? ''}
-          maxLength={LOCATION_NAME_MAX_CHARS}
-          aria-invalid={nameIssue !== null}
-          onChange={(event) => setName(event.target.value)}
-          className={INPUT}
-        />
-        {nameIssue === null ? null : (
-          <p role="alert" className="text-reject text-2xs mt-1">
-            {nameIssue}
-          </p>
-        )}
-      </div>
-      <div className="flex justify-end gap-1.5">
-        <Button tone="quiet" onClick={onCancel}>
-          キャンセル
-        </Button>
-        <Button
-          type="submit"
-          tone="primary"
-          disabled={parsed === null || nameIssue !== null || saving}
-        >
-          追加
-        </Button>
-      </div>
-    </form>
+    <>
+      <Icon name={choice.kind === 'search' ? 'external' : 'plus'} size={13} />
+      <span className="truncate">
+        {choice.kind === 'search' ? `Google で「${choice.query}」を検索` : 'リンクから追加'}
+      </span>
+    </>
   );
 }
 
 /**
- * The post's Instagram location, picked from the places entered before. A new place is added
- * from the link of its Instagram location page.
+ * The post's Instagram location, searched from the places entered before. A new place is
+ * looked up on Google, then added from the link of its Instagram location page.
  */
 export function LocationField({
   location,
@@ -123,13 +79,29 @@ export function LocationField({
   const history = useBackendQuery('locations', () => backend.invoke('list_locations'), [
     'locationsChanged',
   ]);
+  const [query, setQuery] = useState(location?.name ?? '');
+  const [shown, setShown] = useState(location);
   const [adding, setAdding] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const known = history.data ?? [];
-  const choices =
-    location === null || known.some((other) => other.id === location.id)
-      ? known
-      : [location, ...known];
+  // The input reads the chosen place's name whenever the choice changes, here or elsewhere.
+  if (shown?.id !== location?.id || shown?.name !== location?.name) {
+    setShown(location);
+    setQuery(location?.name ?? '');
+  }
+  const choices = choicesFor(query, history.data ?? [], location);
+  const chosen: Choice | null = location === null ? null : { kind: 'place', location };
+
+  const pick = (choice: Choice | null): void => {
+    if (choice?.kind === 'search') {
+      void attempt(backend.openExternal(locationSearchUrl(choice.query)));
+    }
+    if (choice?.kind === 'search' || choice?.kind === 'link') {
+      setQuery(location?.name ?? '');
+      setAdding(true);
+      return;
+    }
+    void onChoose(choice?.location.id ?? null);
+  };
 
   const remove = async (target: PostLocation): Promise<void> => {
     const removed = await attempt(backend.invoke('delete_location', { locationId: target.id }));
@@ -144,23 +116,52 @@ export function LocationField({
         場所
       </label>
       <div className="flex items-center gap-1.5">
-        <select
-          id={id}
-          value={location?.id ?? ''}
+        <Combobox.Root<Choice>
+          items={choices}
+          filter={null}
+          value={chosen}
+          onValueChange={pick}
+          inputValue={query}
+          onInputValueChange={setQuery}
+          itemToStringLabel={(choice) => (choice.kind === 'place' ? choice.location.name : '')}
+          isItemEqualToValue={(item, value) => choiceKey(item) === choiceKey(value)}
           disabled={disabled}
-          onChange={(event) => {
-            const { value } = event.target;
-            void onChoose(value === '' ? null : locationId(value));
-          }}
-          className={INPUT}
+          autoHighlight
         >
-          <option value="">なし</option>
-          {choices.map((choice) => (
-            <option key={choice.id} value={choice.id}>
-              {choice.name}
-            </option>
-          ))}
-        </select>
+          <div className="relative min-w-0 flex-1">
+            <Combobox.Input
+              id={id}
+              placeholder="なし"
+              spellCheck={false}
+              className={clsx(LOCATION_INPUT, location === null ? null : 'pr-7')}
+            />
+            {location === null ? null : (
+              <Combobox.Clear
+                aria-label="場所を外す"
+                className="text-ink-3 hover:text-ink absolute top-1/2 right-1 grid size-5 -translate-y-1/2 place-items-center rounded"
+              >
+                <Icon name="close" size={12} />
+              </Combobox.Clear>
+            )}
+          </div>
+          <Combobox.Portal>
+            <Combobox.Positioner sideOffset={4} align="start" className="z-50">
+              <Combobox.Popup className="border-line-strong bg-raised max-h-72 w-(--anchor-width) origin-(--transform-origin) overflow-y-auto rounded-lg border p-1 shadow-[0_12px_40px_rgb(0_0_0/0.5)] transition-[opacity,scale] duration-150 ease-(--ease-out) data-ending-style:opacity-0 data-starting-style:opacity-0 motion-safe:data-ending-style:scale-97 motion-safe:data-starting-style:scale-97">
+                <Combobox.List>
+                  {(choice: Choice) => (
+                    <Combobox.Item
+                      key={choiceKey(choice)}
+                      value={choice}
+                      className={clsx(ITEM, choice.kind === 'place' ? 'text-ink' : 'text-accent')}
+                    >
+                      <ChoiceLabel choice={choice} />
+                    </Combobox.Item>
+                  )}
+                </Combobox.List>
+              </Combobox.Popup>
+            </Combobox.Positioner>
+          </Combobox.Portal>
+        </Combobox.Root>
         <Button
           tone="quiet"
           icon="trash"
@@ -169,19 +170,15 @@ export function LocationField({
           disabled={disabled || location === null}
           onClick={() => setConfirmDelete(true)}
         />
-        <Button icon="plus" disabled={disabled || adding} onClick={() => setAdding(true)}>
-          追加
-        </Button>
       </div>
-      {adding && !disabled ? (
-        <AddLocationForm
-          onCancel={() => setAdding(false)}
-          onAdded={(added) => {
-            setAdding(false);
-            void onChoose(added.id);
-          }}
-        />
-      ) : null}
+      <AddLocationDialog
+        open={adding && !disabled}
+        onOpenChange={setAdding}
+        onAdded={(added) => {
+          setAdding(false);
+          void onChoose(added.id);
+        }}
+      />
       <ConfirmDialog
         open={confirmDelete}
         onOpenChange={setConfirmDelete}

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { locationId } from './ids';
-import { locationNameError, parseLocationLink } from './location';
+import { locationNameError, locationSearchUrl, parseLocationLink } from './location';
 
 describe('parseLocationLink', () => {
   it.each([
@@ -47,5 +47,15 @@ describe('locationNameError', () => {
   it('asks for a name or a shorter one', () => {
     expect(locationNameError(' ', without)).toBe('名前を入力してください');
     expect(locationNameError('店'.repeat(101), without)).toBe('名前は100文字以内にしてください');
+  });
+});
+
+describe('locationSearchUrl', () => {
+  it('searches Google for Instagram location pages only', () => {
+    const url = new URL(locationSearchUrl('  カフェ アアルト '));
+    expect(url.origin + url.pathname).toBe('https://www.google.com/search');
+    expect(url.searchParams.get('q')).toBe(
+      'site:www.instagram.com/explore/locations カフェ アアルト',
+    );
   });
 });

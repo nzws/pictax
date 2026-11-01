@@ -59,13 +59,15 @@ test('folder to published carousel on the mock publisher', async ({ page }) => {
     .getByRole('textbox', { name: 'キャプション' })
     .fill('ヘルシンキの朝。 #helsinki #finland');
   await expect(page.getByText('ハッシュタグ').locator('..')).toContainText('2');
-  await page.getByRole('button', { name: '追加', exact: true }).click();
+  const placeInput = page.getByRole('combobox', { name: '場所' });
+  await placeInput.fill('helsinki');
+  await page.getByRole('option', { name: 'Google で「helsinki」を検索' }).click();
   const place = page.getByRole('form', { name: '場所の追加' });
   await place
     .getByRole('textbox', { name: 'Instagram の場所ページのリンク' })
     .fill('https://www.instagram.com/explore/locations/213385402/helsinki-cathedral/');
   await place.getByRole('button', { name: '追加' }).click();
-  await expect(page.getByRole('combobox', { name: '場所' })).toHaveValue('213385402');
+  await expect(placeInput).toHaveValue('helsinki cathedral');
   await shot(page, '04-composer');
 
   await page.getByRole('button', { name: '投稿キューへ' }).click();
