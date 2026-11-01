@@ -70,6 +70,7 @@ describe('instagram connection', () => {
     const opened = vi.spyOn(app.backend, 'openExternal').mockResolvedValue();
     const dialog = await openSettings(app);
     await app.user.type(within(dialog).getByLabelText('アプリ ID'), '1234567890');
+    await app.user.type(within(dialog).getByLabelText('構成 ID'), '1087320874334104');
     await app.user.type(
       within(dialog).getByLabelText('リダイレクト URI'),
       'https://localhost/callback',
@@ -80,17 +81,18 @@ describe('instagram connection', () => {
 
     await waitFor(() => {
       expect(opened).toHaveBeenCalledWith(
-        expect.stringMatching(/^https:\/\/www\.instagram\.com\/oauth\/authorize\?/u),
+        expect.stringMatching(/^https:\/\/www\.facebook\.com\/v26\.0\/dialog\/oauth\?/u),
       );
     });
     const state = new URL(lastOpened(opened)).searchParams.get('state');
     await app.user.click(await within(dialog).findByLabelText(/^リダイレクト先 URL/u));
-    await app.user.paste(`https://localhost/callback?code=AQB123&state=${state}#_`);
+    await app.user.paste(`https://localhost/callback?code=AQB123&state=${state}#_=_`);
     await app.user.click(within(dialog).getByRole('button', { name: '接続を完了' }));
 
     const account = await within(dialog).findByText(/^@/u);
     expect(account).toHaveTextContent('@pictax.demo');
-    expect(dialog).toHaveTextContent(/有効期限/u);
+    // A business system user token never expires, so no expiry is shown.
+    expect(dialog).not.toHaveTextContent(/有効期限/u);
 
     await app.user.click(within(dialog).getByRole('button', { name: '接続を解除' }));
     await within(dialog).findByRole('button', { name: 'Instagram に接続' });

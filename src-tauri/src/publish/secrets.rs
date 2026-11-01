@@ -1,8 +1,6 @@
 //! Secrets live in the macOS keychain under one service. They never reach SQLite, the
 //! settings JSON, logs or IPC responses.
 
-use std::sync::{Mutex, MutexGuard, PoisonError};
-
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 use ts_rs::TS;
@@ -100,7 +98,7 @@ impl SecretStore for Keychain {
     }
 }
 
-/// The long-lived Instagram User access token and the account it belongs to.
+/// The access token Unified login issued and the Instagram account the sign-in shared.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InstagramToken {
@@ -108,10 +106,16 @@ pub struct InstagramToken {
     /// The professional account id used in Graph API paths (`<IG_ID>`).
     pub user_id: String,
     pub username: Option<String>,
-    #[serde(with = "time::serde::rfc3339")]
-    pub issued_at: OffsetDateTime,
-    #[serde(with = "time::serde::rfc3339")]
-    pub expires_at: OffsetDateTime,
+    /// `None` for a business system user token, which never expires.
+    #[serde(default, with = "time::serde::rfc3339::option")]
+    pub expires_at: Option<OffsetDateTime>,
+}
+
+impl InstagramToken {
+    #[must_use]
+    pub fn expired(&self, now: OffsetDateTime) -> bool {
+        self.expires_at.is_some_and(|at| at <= now)
+    }
 }
 
 pub fn load_token(store: &dyn SecretStore) -> AppResult<Option<InstagramToken>> {
@@ -127,42 +131,12 @@ pub fn load_token(store: &dyn SecretStore) -> AppResult<Option<InstagramToken>> 
         .transpose()
 }
 
-/// Sign-in, logout and the background refresh all write the one keychain slot that holds
-/// the sign-in. Every write goes through this lock, and the refresh compares before it
-/// writes, so a slow refresh cannot undo a logout or replace a newer account.
-static TOKEN_WRITES: Mutex<()> = Mutex::new(());
-
-fn token_writes() -> MutexGuard<'static, ()> {
-    TOKEN_WRITES.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-fn write_token(store: &dyn SecretStore, token: &InstagramToken) -> AppResult<()> {
+pub fn save_token(store: &dyn SecretStore, token: &InstagramToken) -> AppResult<()> {
     store.set(Slot::InstagramToken, &serde_json::to_string(token)?)
 }
 
-pub fn save_token(store: &dyn SecretStore, token: &InstagramToken) -> AppResult<()> {
-    let _writing = token_writes();
-    write_token(store, token)
-}
-
 pub fn delete_token(store: &dyn SecretStore) -> AppResult<()> {
-    let _writing = token_writes();
     store.delete(Slot::InstagramToken)
-}
-
-/// Stores `fresh` only while `loaded` is still the stored sign-in. Returns `false`, storing
-/// nothing, when the user logged out or connected again since `loaded` was read.
-pub fn replace_token(
-    store: &dyn SecretStore,
-    loaded: &InstagramToken,
-    fresh: &InstagramToken,
-) -> AppResult<bool> {
-    let _writing = token_writes();
-    if load_token(store)?.as_ref() != Some(loaded) {
-        return Ok(false);
-    }
-    write_token(store, fresh)?;
-    Ok(true)
 }
 
 #[cfg(test)]
@@ -205,8 +179,7 @@ mod tests {
             access_token: Secret::new("IGQVJ-very-secret".into()),
             user_id: "1784".into(),
             username: Some("me".into()),
-            issued_at: datetime!(2026-10-01 00:00 UTC),
-            expires_at: datetime!(2026-11-30 00:00 UTC),
+            expires_at: Some(datetime!(2026-11-30 00:00 UTC)),
         };
         assert!(!format!("{token:?}").contains("very-secret"));
     }
@@ -219,12 +192,25 @@ mod tests {
             access_token: Secret::new("t".into()),
             user_id: "1784".into(),
             username: None,
-            issued_at: datetime!(2026-10-01 00:00 UTC),
-            expires_at: datetime!(2026-11-30 00:00 UTC),
+            expires_at: Some(datetime!(2026-11-30 00:00 UTC)),
         };
         save_token(&store, &token).unwrap();
         assert_eq!(load_token(&store).unwrap(), Some(token));
         delete_token(&store).unwrap();
         assert_eq!(load_token(&store).unwrap(), None);
+    }
+
+    #[test]
+    fn a_token_stored_without_an_expiry_never_expires() {
+        let store = MemoryStore::default();
+        store
+            .set(
+                Slot::InstagramToken,
+                r#"{"accessToken":"t","userId":"1784","username":null}"#,
+            )
+            .unwrap();
+        let token = load_token(&store).unwrap().unwrap();
+        assert_eq!(token.expires_at, None);
+        assert!(!token.expired(datetime!(2100-01-01 00:00 UTC)));
     }
 }

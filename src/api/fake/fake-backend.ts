@@ -102,7 +102,7 @@ export const DEFAULT_SETTINGS: Settings = {
   groupDistanceM: 150,
   groupHashDistance: 12,
   staging: { endpoint: '', bucket: '', region: 'auto', accessKeyId: '', publicBaseUrl: '' },
-  instagram: { appId: '', redirectUri: '' },
+  instagram: { appId: '', configId: '', redirectUri: '' },
   onboardingCompleted: false,
 };
 

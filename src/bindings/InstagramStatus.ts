@@ -4,4 +4,8 @@ export type InstagramStatus = {
 /**
  * A token is stored and has not expired.
  */
-connected: boolean, username: string | null, expiresAt: string | null, };
+connected: boolean, username: string | null, 
+/**
+ * `None` for a token that never expires.
+ */
+expiresAt: string | null, };

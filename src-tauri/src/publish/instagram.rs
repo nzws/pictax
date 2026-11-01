@@ -1,10 +1,9 @@
-//! Instagram API with Instagram Login, hand-written over reqwest because Meta ships no
-//! Rust SDK for it. Endpoints, limits and error codes follow `docs/instagram-api.md`.
+//! Instagram API through Unified login (Facebook Login for Business with a login
+//! configuration), hand-written over reqwest because Meta ships no Rust SDK for it. Endpoints, limits and error codes follow `docs/instagram-api.md`.
 //! Access tokens and the app secret travel only in query strings or form bodies, and
 //! every transport error is stripped of its URL before it can reach a log or the UI.
 
 use std::collections::HashMap;
-use std::sync::Arc;
 use std::time::Duration;
 
 use reqwest::{Client, Response, Url};
@@ -17,29 +16,25 @@ use super::publisher::{
     ApiError, ApiErrorKind, ContainerStatus, ImageRole, PublishError, PublishResult, Publisher,
     Quota,
 };
-use super::secrets::{InstagramToken, Secret, SecretStore, load_token, replace_token};
+use super::secrets::{InstagramToken, Secret};
 use super::{BoxFuture, ContainerId, MediaId};
 use crate::error::{AppError, AppResult};
 use crate::settings::InstagramSettings;
 
 pub const API_VERSION: &str = "v26.0";
-const SCOPES: &str = "instagram_business_basic,instagram_business_content_publish";
 
-/// Hosts of the three Instagram Login surfaces. Tests point all of them at a local
-/// server.
+/// The login dialog and the Graph API host. Tests point both at a local server.
 #[derive(Debug, Clone)]
 pub struct Endpoints {
     pub authorize: String,
-    pub oauth: String,
     pub graph: String,
 }
 
 impl Default for Endpoints {
     fn default() -> Self {
         Self {
-            authorize: "https://www.instagram.com/oauth/authorize".into(),
-            oauth: "https://api.instagram.com".into(),
-            graph: "https://graph.instagram.com".into(),
+            authorize: format!("https://www.facebook.com/{API_VERSION}/dialog/oauth"),
+            graph: "https://graph.facebook.com".into(),
         }
     }
 }
@@ -59,6 +54,7 @@ pub struct InstagramStatus {
     /// A token is stored and has not expired.
     pub connected: bool,
     pub username: Option<String>,
+    /// `None` for a token that never expires.
     pub expires_at: Option<String>,
 }
 
@@ -66,10 +62,10 @@ impl InstagramStatus {
     #[must_use]
     pub fn of(token: Option<&InstagramToken>, now: OffsetDateTime) -> Self {
         Self {
-            connected: token.is_some_and(|t| t.expires_at > now),
+            connected: token.is_some_and(|t| !t.expired(now)),
             username: token.and_then(|t| t.username.clone()),
             expires_at: token.and_then(|t| {
-                t.expires_at
+                t.expires_at?
                     .format(&time::format_description::well_known::Rfc3339)
                     .ok()
             }),
@@ -101,13 +97,6 @@ struct GraphError {
     error_user_msg: Option<String>,
 }
 
-/// `api.instagram.com/oauth/access_token` reports errors in its own flat shape.
-#[derive(Deserialize)]
-struct OAuthError {
-    code: i64,
-    error_message: String,
-}
-
 fn parse_error(http_status: u16, body: &str) -> PublishError {
     let api = |code: i64, subcode: Option<i64>, message: String| {
         PublishError::Api(ApiError {
@@ -124,9 +113,6 @@ fn parse_error(http_status: u16, body: &str) -> PublishError {
             error.error_subcode,
             error.error_user_msg.unwrap_or(error.message),
         );
-    }
-    if let Ok(error) = serde_json::from_str::<OAuthError>(body) {
-        return api(error.code, None, error.error_message);
     }
     if http_status >= 500 {
         return PublishError::NoAnswer(format!("HTTP {http_status} without details"));
@@ -197,7 +183,7 @@ struct QuotaConfig {
     quota_total: u32,
 }
 
-/// Publishes to the account a stored long-lived token belongs to.
+/// Publishes to the Instagram account a stored sign-in was shared.
 #[derive(Debug, Clone)]
 pub struct InstagramPublisher {
     http: Client,
@@ -345,31 +331,34 @@ impl Publisher for InstagramPublisher {
     }
 }
 
-/// The browser URL that starts Business Login for Instagram.
+/// The browser URL that starts Unified login. The login configuration (`config_id`) sets the
+/// permissions and the token type, so no `scope` is sent.
 pub fn authorize_url(
     settings: &InstagramSettings,
     endpoints: &Endpoints,
     state: &str,
 ) -> AppResult<String> {
     let app_id = settings.app_id.trim();
+    let config_id = settings.config_id.trim();
     let redirect_uri = settings.redirect_uri.trim();
-    if app_id.is_empty() || redirect_uri.is_empty() {
+    if app_id.is_empty() || config_id.is_empty() || redirect_uri.is_empty() {
         return Err(AppError::Invalid(
-            "set the Instagram app id and redirect URI in Settings first".into(),
+            "set the app id, configuration id and redirect URI in Settings first".into(),
         ));
     }
     let mut url = Url::parse(&endpoints.authorize)
         .map_err(|err| AppError::Invalid(format!("authorize URL: {err}")))?;
     url.query_pairs_mut()
         .append_pair("client_id", app_id)
+        .append_pair("config_id", config_id)
         .append_pair("redirect_uri", redirect_uri)
         .append_pair("response_type", "code")
-        .append_pair("scope", SCOPES)
+        .append_pair("override_default_response_type", "true")
         .append_pair("state", state);
     Ok(url.into())
 }
 
-/// The authorization code from the address Instagram redirected the browser to.
+/// The authorization code from the address Meta redirected the browser to.
 pub fn code_from_redirect(redirected: &str, expected_state: Option<&str>) -> AppResult<String> {
     let url = Url::parse(redirected.trim()).map_err(|_| {
         AppError::Invalid("paste the full address the browser was redirected to".into())
@@ -396,41 +385,33 @@ pub fn code_from_redirect(redirected: &str, expected_state: Option<&str>) -> App
     }
     params
         .get("code")
-        .map(|code| code.trim_end_matches("#_").to_owned())
         .filter(|code| !code.is_empty())
+        .cloned()
         .ok_or_else(|| AppError::Invalid("the address has no authorization code".into()))
 }
 
 #[derive(Deserialize)]
-#[serde(untagged)]
-enum ShortLivedBody {
-    Flat(ShortLived),
-    Wrapped { data: Vec<ShortLived> },
-}
-
-#[derive(Deserialize)]
-struct ShortLived {
+struct AccessToken {
     access_token: Secret,
+    /// Absent for business system user tokens, which never expire.
+    expires_in: Option<i64>,
 }
 
 #[derive(Deserialize)]
-struct LongLived {
-    access_token: Secret,
-    expires_in: i64,
+struct AssignedAccounts {
+    data: Vec<AssignedAccount>,
 }
 
 #[derive(Deserialize)]
-struct Me {
+struct AssignedAccount {
     #[serde(deserialize_with = "id_string")]
-    user_id: String,
+    id: String,
     username: Option<String>,
 }
 
-fn lifetime(now: OffsetDateTime, expires_in: i64) -> OffsetDateTime {
-    now + time::Duration::seconds(expires_in)
-}
-
-/// Code → short-lived token → long-lived token, then the account it belongs to.
+/// Code → access token, then the Instagram account the sign-in shared. The token belongs to
+/// a business system user, not to the Instagram account, so `/me` does not name the account;
+/// `/me/assigned_instagram_accounts` does.
 pub async fn exchange_code(
     http: &Client,
     endpoints: &Endpoints,
@@ -440,127 +421,48 @@ pub async fn exchange_code(
     now: OffsetDateTime,
 ) -> AppResult<InstagramToken> {
     let response = http
-        .post(format!("{}/oauth/access_token", endpoints.oauth))
-        .form(&[
+        .get(format!(
+            "{}/{API_VERSION}/oauth/access_token",
+            endpoints.graph
+        ))
+        .query(&[
             ("client_id", settings.app_id.trim()),
             ("client_secret", client_secret.expose()),
-            ("grant_type", "authorization_code"),
             ("redirect_uri", settings.redirect_uri.trim()),
             ("code", code),
         ])
         .send()
         .await
         .map_err(|err| to_app(&transport_error(err)))?;
-    let short = match read::<ShortLivedBody>(response)
-        .await
-        .map_err(|err| to_app(&err))?
-    {
-        ShortLivedBody::Flat(short) => short,
-        ShortLivedBody::Wrapped { data } => data
-            .into_iter()
-            .next()
-            .ok_or_else(|| AppError::Publish("Instagram returned no token".into()))?,
-    };
+    let token: AccessToken = read(response).await.map_err(|err| to_app(&err))?;
     let response = http
-        .get(format!("{}/access_token", endpoints.graph))
+        .get(format!(
+            "{}/{API_VERSION}/me/assigned_instagram_accounts",
+            endpoints.graph
+        ))
         .query(&[
-            ("grant_type", "ig_exchange_token"),
-            ("client_secret", client_secret.expose()),
-            ("access_token", short.access_token.expose()),
-        ])
-        .send()
-        .await
-        .map_err(|err| to_app(&transport_error(err)))?;
-    let long: LongLived = read(response).await.map_err(|err| to_app(&err))?;
-    let response = http
-        .get(format!("{}/{API_VERSION}/me", endpoints.graph))
-        .query(&[
-            ("fields", "user_id,username"),
-            ("access_token", long.access_token.expose()),
-        ])
-        .send()
-        .await
-        .map_err(|err| to_app(&transport_error(err)))?;
-    let me: Me = read(response).await.map_err(|err| to_app(&err))?;
-    Ok(InstagramToken {
-        access_token: long.access_token,
-        user_id: me.user_id,
-        username: me.username,
-        issued_at: now,
-        expires_at: lifetime(now, long.expires_in),
-    })
-}
-
-/// Meta refreshes only tokens at least a day old that have not expired. Refreshing on
-/// the first chance each day keeps the 60-day window as wide as possible.
-#[must_use]
-pub fn refresh_due(token: &InstagramToken, now: OffsetDateTime) -> bool {
-    now - token.issued_at >= time::Duration::days(1) && now < token.expires_at
-}
-
-pub async fn refresh(
-    http: &Client,
-    endpoints: &Endpoints,
-    token: &InstagramToken,
-    now: OffsetDateTime,
-) -> AppResult<InstagramToken> {
-    let response = http
-        .get(format!("{}/refresh_access_token", endpoints.graph))
-        .query(&[
-            ("grant_type", "ig_refresh_token"),
+            ("fields", "id,username"),
             ("access_token", token.access_token.expose()),
         ])
         .send()
         .await
         .map_err(|err| to_app(&transport_error(err)))?;
-    let fresh: LongLived = read(response).await.map_err(|err| to_app(&err))?;
+    let accounts: AssignedAccounts = read(response).await.map_err(|err| to_app(&err))?;
+    let account = accounts.data.into_iter().next().ok_or_else(|| {
+        AppError::Invalid(
+            "the sign-in shared no Instagram professional account; connect again and select one"
+                .into(),
+        )
+    })?;
     Ok(InstagramToken {
-        access_token: fresh.access_token,
-        issued_at: now,
-        expires_at: lifetime(now, fresh.expires_in),
-        ..token.clone()
+        access_token: token.access_token,
+        user_id: account.id,
+        username: account.username,
+        expires_at: token
+            .expires_in
+            .filter(|seconds| *seconds > 0)
+            .map(|seconds| now + time::Duration::seconds(seconds)),
     })
-}
-
-/// One maintenance pass: refreshes the stored token when Meta allows it. The answer is
-/// dropped if the user logged out or connected another account while it was in flight.
-pub async fn refresh_stored_token(
-    store: &dyn SecretStore,
-    http: &Client,
-    endpoints: &Endpoints,
-    now: OffsetDateTime,
-) -> AppResult<()> {
-    let Some(token) = load_token(store)? else {
-        return Ok(());
-    };
-    if refresh_due(&token, now) {
-        let fresh = refresh(http, endpoints, &token, now).await?;
-        if replace_token(store, &token, &fresh)? {
-            tracing::info!(expires_at = %fresh.expires_at, "refreshed the Instagram token");
-        } else {
-            tracing::info!("the Instagram sign-in changed during a refresh; keeping the change");
-        }
-    }
-    Ok(())
-}
-
-/// Checks the stored token at startup and then hourly.
-pub async fn keep_token_fresh(store: Arc<dyn SecretStore>) {
-    let http = match http_client() {
-        Ok(http) => http,
-        Err(err) => {
-            tracing::warn!(%err, "token refresh disabled");
-            return;
-        }
-    };
-    let endpoints = Endpoints::default();
-    loop {
-        let now = OffsetDateTime::now_utc();
-        if let Err(err) = refresh_stored_token(store.as_ref(), &http, &endpoints, now).await {
-            tracing::warn!(%err, "could not refresh the Instagram token");
-        }
-        tokio::time::sleep(Duration::from_secs(60 * 60)).await;
-    }
 }
 
 #[cfg(test)]

@@ -42,11 +42,10 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         &paths,
         Arc::clone(&events),
         &publish,
-        Arc::clone(&secrets),
+        secrets,
         Arc::new(publish::render::EditRenderer { db: db.clone() }),
     )?;
     tauri::async_runtime::spawn(worker.run());
-    tauri::async_runtime::spawn(publish::instagram::keep_token_fresh(secrets));
     app.manage(AppState {
         db,
         paths,

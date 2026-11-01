@@ -69,7 +69,7 @@ impl Backends for LiveBackends {
                 let token = load_token(self.secrets.as_ref())?.ok_or_else(|| {
                     AppError::Invalid("connect Instagram in Settings first".into())
                 })?;
-                if token.expires_at <= OffsetDateTime::now_utc() {
+                if token.expired(OffsetDateTime::now_utc()) {
                     return Err(AppError::Invalid(
                         "the Instagram sign-in expired; reconnect in Settings".into(),
                     ));

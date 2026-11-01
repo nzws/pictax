@@ -87,16 +87,16 @@ test('settings dialog', async ({ page }) => {
   await shot(page, '08-settings');
 });
 
-/** The address Instagram would redirect to for the authorization page the app opened last. */
+/** The address Meta would redirect to for the authorization page the app opened last. */
 async function redirectFor(page: Page): Promise<string> {
   const opened = await page.evaluate(() => document.documentElement.dataset['opened'] ?? '');
   const state = new URL(opened).searchParams.get('state') ?? '';
-  return `https://localhost/callback?code=AQB123&state=${state}#_`;
+  return `https://localhost/callback?code=AQB123&state=${state}#_=_`;
 }
 
 test('connects an Instagram account from settings', async ({ page }) => {
   await page.addInitScript(() => {
-    // Record the authorization page instead of leaving the app for instagram.com.
+    // Record the authorization page instead of leaving the app for facebook.com.
     globalThis.open = (url) => {
       document.documentElement.dataset['opened'] = String(url);
       return null;
@@ -106,6 +106,7 @@ test('connects an Instagram account from settings', async ({ page }) => {
   await page.getByRole('button', { name: '設定' }).click();
   const dialog = page.getByRole('dialog', { name: '設定' });
   await dialog.getByLabel('アプリ ID').fill('1234567890');
+  await dialog.getByLabel('構成 ID').fill('1087320874334104');
   await dialog.getByLabel('リダイレクト URI').fill('https://localhost/callback');
   await dialog.getByLabel('アプリシークレット').fill('app-secret');
   await dialog.getByRole('button', { name: 'Instagram に接続' }).click();

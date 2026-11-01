@@ -196,7 +196,7 @@ function SettingsForm({
       </SettingsGroup>
       <SettingsGroup
         title="Instagram"
-        note="Meta for Developers で作成したアプリの情報。アプリシークレットとアクセストークンはキーチェーンに保存されます。"
+        note="Meta for Developers で作成したアプリの情報。構成 ID は「API setup with Unified login」に表示されます。アプリシークレットとアクセストークンはキーチェーンに保存されます。"
       >
         <TextField
           label="アプリ ID"
@@ -205,9 +205,15 @@ function SettingsForm({
           onChange={(appId) => set('instagram', { ...draft.instagram, appId })}
         />
         <TextField
+          label="構成 ID"
+          value={draft.instagram.configId}
+          placeholder=""
+          onChange={(configId) => set('instagram', { ...draft.instagram, configId })}
+        />
+        <TextField
           label="リダイレクト URI"
           value={draft.instagram.redirectUri}
-          placeholder="https://localhost/callback"
+          placeholder="https://example.com/callback"
           onChange={(redirectUri) => set('instagram', { ...draft.instagram, redirectUri })}
         />
         {secretField('instagramClientSecret', 'アプリシークレット')}

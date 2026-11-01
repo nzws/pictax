@@ -4,8 +4,6 @@ use wiremock::matchers::{method, path, query_param};
 use wiremock::{Mock, MockServer, Request, ResponseTemplate};
 
 use super::*;
-use crate::publish::secrets::memory::MemoryStore;
-use crate::publish::secrets::{Slot, delete_token, save_token};
 
 const TOKEN: &str = "IGAAT-secret-token";
 
@@ -14,15 +12,13 @@ fn token() -> InstagramToken {
         access_token: Secret::new(TOKEN.into()),
         user_id: "1784".into(),
         username: Some("me".into()),
-        issued_at: datetime!(2026-10-01 00:00 UTC),
-        expires_at: datetime!(2026-11-30 00:00 UTC),
+        expires_at: None,
     }
 }
 
 fn endpoints(server: &MockServer) -> Endpoints {
     Endpoints {
-        authorize: format!("{}/oauth/authorize", server.uri()),
-        oauth: server.uri(),
+        authorize: format!("{}/dialog/oauth", server.uri()),
         graph: server.uri(),
     }
 }
@@ -314,7 +310,6 @@ async fn an_unreachable_host_is_known_not_to_have_published() {
         .port();
     let endpoints = Endpoints {
         authorize: String::new(),
-        oauth: String::new(),
         graph: format!("http://127.0.0.1:{port}"),
     };
     let publisher = InstagramPublisher::new(http_client().unwrap(), &endpoints, &token());
@@ -331,30 +326,36 @@ async fn an_unreachable_host_is_known_not_to_have_published() {
 fn settings() -> InstagramSettings {
     InstagramSettings {
         app_id: "990".into(),
+        config_id: "1087".into(),
         redirect_uri: "https://example.com/callback".into(),
     }
 }
 
 #[test]
-fn the_authorize_url_asks_for_publishing_scopes() {
+fn the_authorize_url_names_the_login_configuration() {
     let url = authorize_url(&settings(), &Endpoints::default(), "csrf1").unwrap();
     let url = Url::parse(&url).unwrap();
     let params: HashMap<String, String> = url.query_pairs().into_owned().collect();
-    assert_eq!(url.host_str(), Some("www.instagram.com"));
+    assert_eq!(url.host_str(), Some("www.facebook.com"));
+    assert_eq!(url.path(), "/v26.0/dialog/oauth");
     assert_eq!(params["client_id"], "990");
+    assert_eq!(params["config_id"], "1087");
     assert_eq!(params["redirect_uri"], "https://example.com/callback");
     assert_eq!(params["response_type"], "code");
-    assert_eq!(
-        params["scope"],
-        "instagram_business_basic,instagram_business_content_publish"
-    );
+    assert_eq!(params["override_default_response_type"], "true");
     assert_eq!(params["state"], "csrf1");
+    assert!(!params.contains_key("scope"));
+    let no_config = InstagramSettings {
+        config_id: " ".into(),
+        ..settings()
+    };
+    assert!(authorize_url(&no_config, &Endpoints::default(), "s").is_err());
     assert!(authorize_url(&InstagramSettings::default(), &Endpoints::default(), "s").is_err());
 }
 
 #[test]
 fn the_redirect_yields_its_code_only_for_our_state() {
-    let redirected = "https://example.com/callback?code=AQBx-1&state=csrf1#_";
+    let redirected = "https://example.com/callback?code=AQBx-1&state=csrf1#_=_";
     assert_eq!(
         code_from_redirect(redirected, Some("csrf1")).unwrap(),
         "AQBx-1"
@@ -368,200 +369,111 @@ fn the_redirect_yields_its_code_only_for_our_state() {
     assert!(err.to_string().contains("Permissions error"));
 }
 
-async fn mount_token_exchange(server: &MockServer, short_lived: serde_json::Value) {
-    answer(
-        server,
-        "POST",
-        "/oauth/access_token",
-        ResponseTemplate::new(200).set_body_json(short_lived),
-    )
-    .await;
+async fn mount_code_exchange(server: &MockServer, token: serde_json::Value) {
     Mock::given(method("GET"))
-        .and(path("/access_token"))
-        .and(query_param("grant_type", "ig_exchange_token"))
+        .and(path("/v26.0/oauth/access_token"))
+        .and(query_param("client_id", "990"))
         .and(query_param("client_secret", "app-secret"))
-        .and(query_param("access_token", "short"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "access_token": "long", "token_type": "bearer", "expires_in": 5_184_000
-        })))
+        .and(query_param("redirect_uri", "https://example.com/callback"))
+        .and(query_param("code", "AQBx-1"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(token))
         .mount(server)
         .await;
+}
+
+async fn mount_assigned_accounts(server: &MockServer, accounts: serde_json::Value) {
     Mock::given(method("GET"))
-        .and(path("/v26.0/me"))
-        .and(query_param("fields", "user_id,username"))
-        .and(query_param("access_token", "long"))
-        .respond_with(
-            ResponseTemplate::new(200)
-                .set_body_json(json!({"user_id": "1784", "username": "me", "id": "77"})),
-        )
+        .and(path("/v26.0/me/assigned_instagram_accounts"))
+        .and(query_param("fields", "id,username"))
+        .and(query_param("access_token", "system-user"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(accounts))
         .mount(server)
         .await;
 }
 
-#[tokio::test]
-async fn exchanging_the_code_yields_a_sixty_day_token_for_the_account() {
-    for short_lived in [
-        json!({"access_token": "short", "user_id": 1784, "permissions": ["x"]}),
-        json!({"data": [{"access_token": "short", "user_id": "1784", "permissions": "x"}]}),
-    ] {
-        let server = MockServer::start().await;
-        mount_token_exchange(&server, short_lived).await;
-        let now = datetime!(2026-10-20 00:00 UTC);
-
-        let token = exchange_code(
-            &http_client().unwrap(),
-            &endpoints(&server),
-            &settings(),
-            &Secret::new("app-secret".into()),
-            "AQBx-1",
-            now,
-        )
-        .await
-        .unwrap();
-
-        assert_eq!(token.access_token.expose(), "long");
-        assert_eq!(token.user_id, "1784");
-        assert_eq!(token.username.as_deref(), Some("me"));
-        assert_eq!(token.expires_at, datetime!(2026-12-19 00:00 UTC));
-        let code_request = server
-            .received_requests()
-            .await
-            .unwrap()
-            .into_iter()
-            .find(|r| r.url.path() == "/oauth/access_token")
-            .unwrap();
-        let sent = form(&code_request);
-        assert_eq!(sent["client_id"], "990");
-        assert_eq!(sent["client_secret"], "app-secret");
-        assert_eq!(sent["grant_type"], "authorization_code");
-        assert_eq!(sent["redirect_uri"], "https://example.com/callback");
-        assert_eq!(sent["code"], "AQBx-1");
-    }
-}
-
-#[tokio::test]
-async fn a_rejected_code_reports_instagrams_reason() {
-    let server = MockServer::start().await;
-    answer(
-        &server,
-        "POST",
-        "/oauth/access_token",
-        ResponseTemplate::new(400).set_body_json(json!({
-            "error_type": "OAuthException", "code": 400,
-            "error_message": "This authorization code has been used"
-        })),
-    )
-    .await;
-    let err = exchange_code(
+async fn exchange(server: &MockServer) -> AppResult<InstagramToken> {
+    exchange_code(
         &http_client().unwrap(),
-        &endpoints(&server),
+        &endpoints(server),
         &settings(),
         &Secret::new("app-secret".into()),
-        "used",
-        datetime!(2026-10-20 00:00 UTC),
+        "AQBx-1",
+        datetime!(2026-11-01 00:00 UTC),
     )
     .await
-    .unwrap_err();
-    assert!(err.to_string().contains("has been used"), "{err}");
 }
 
 #[tokio::test]
-async fn refreshes_a_day_old_token_and_leaves_a_fresh_one_alone() {
+async fn exchanging_the_code_yields_a_lasting_token_for_the_shared_account() {
     let server = MockServer::start().await;
-    Mock::given(method("GET"))
-        .and(path("/refresh_access_token"))
-        .and(query_param("grant_type", "ig_refresh_token"))
-        .and(query_param("access_token", TOKEN))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "access_token": "renewed", "token_type": "bearer", "expires_in": 5_184_000
-        })))
-        .expect(1)
-        .mount(&server)
-        .await;
-    let store = MemoryStore::default();
-    save_token(&store, &token()).unwrap();
-    let http = http_client().unwrap();
+    mount_code_exchange(
+        &server,
+        json!({"access_token": "system-user", "token_type": "bearer"}),
+    )
+    .await;
+    mount_assigned_accounts(
+        &server,
+        json!({"data": [{"id": "17841452160917914", "username": "me"}], "paging": {}}),
+    )
+    .await;
 
-    let same_day = datetime!(2026-10-01 12:00 UTC);
-    refresh_stored_token(&store, &http, &endpoints(&server), same_day)
-        .await
-        .unwrap();
-    assert_eq!(load_token(&store).unwrap(), Some(token()));
+    let token = exchange(&server).await.unwrap();
 
-    let next_week = datetime!(2026-10-08 00:00 UTC);
-    refresh_stored_token(&store, &http, &endpoints(&server), next_week)
-        .await
-        .unwrap();
-    let renewed = load_token(&store).unwrap().unwrap();
-    assert_eq!(renewed.access_token.expose(), "renewed");
-    assert_eq!(renewed.user_id, "1784");
-    assert_eq!(renewed.issued_at, next_week);
-    assert_eq!(renewed.expires_at, datetime!(2026-12-07 00:00 UTC));
-
-    let expired = InstagramToken {
-        expires_at: datetime!(2026-10-05 00:00 UTC),
-        ..token()
-    };
-    assert!(!refresh_due(&expired, next_week));
-    store.delete(Slot::InstagramToken).unwrap();
-    refresh_stored_token(&store, &http, &endpoints(&server), next_week)
-        .await
-        .unwrap();
+    assert_eq!(token.access_token.expose(), "system-user");
+    assert_eq!(token.user_id, "17841452160917914");
+    assert_eq!(token.username.as_deref(), Some("me"));
+    assert_eq!(token.expires_at, None);
 }
 
-/// Runs a refresh whose answer arrives only after `meanwhile` changed the stored sign-in,
-/// and returns what is stored afterwards.
-async fn refresh_racing(meanwhile: impl FnOnce(&MemoryStore)) -> Option<InstagramToken> {
+#[tokio::test]
+async fn a_token_with_a_lifetime_records_when_it_expires() {
+    let server = MockServer::start().await;
+    mount_code_exchange(
+        &server,
+        json!({"access_token": "system-user", "token_type": "bearer", "expires_in": 3600}),
+    )
+    .await;
+    mount_assigned_accounts(&server, json!({"data": [{"id": 1784}]})).await;
+
+    let token = exchange(&server).await.unwrap();
+
+    assert_eq!(token.user_id, "1784");
+    assert_eq!(token.expires_at, Some(datetime!(2026-11-01 01:00 UTC)));
+}
+
+#[tokio::test]
+async fn a_sign_in_that_shared_no_account_is_rejected() {
+    let server = MockServer::start().await;
+    mount_code_exchange(&server, json!({"access_token": "system-user"})).await;
+    mount_assigned_accounts(&server, json!({"data": []})).await;
+
+    let err = exchange(&server).await.unwrap_err();
+
+    assert!(
+        err.to_string()
+            .contains("no Instagram professional account"),
+        "{err}"
+    );
+}
+
+#[tokio::test]
+async fn a_rejected_code_reports_metas_reason() {
     let server = MockServer::start().await;
     answer(
         &server,
         "GET",
-        "/refresh_access_token",
-        ResponseTemplate::new(200)
-            .set_delay(Duration::from_millis(200))
-            .set_body_json(json!({
-                "access_token": "renewed", "token_type": "bearer", "expires_in": 5_184_000
-            })),
+        "/v26.0/oauth/access_token",
+        ResponseTemplate::new(400).set_body_json(json!({"error": {
+            "message": "This authorization code has been used.",
+            "type": "OAuthException", "code": 100, "fbtrace_id": "A1"
+        }})),
     )
     .await;
-    let store = MemoryStore::default();
-    save_token(&store, &token()).unwrap();
-    let http = http_client().unwrap();
-    let endpoints = endpoints(&server);
-    let user = async {
-        loop {
-            let requests = server.received_requests().await.unwrap_or_default();
-            if !requests.is_empty() {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
-        meanwhile(&store);
-    };
-    let (refreshed, ()) = tokio::join!(
-        refresh_stored_token(&store, &http, &endpoints, datetime!(2026-10-08 00:00 UTC)),
-        user
-    );
-    refreshed.unwrap();
-    load_token(&store).unwrap()
-}
 
-#[tokio::test]
-async fn a_refresh_answered_after_logout_does_not_sign_back_in() {
-    let stored = refresh_racing(|store| delete_token(store).unwrap()).await;
-    assert_eq!(stored, None);
-}
+    let err = exchange(&server).await.unwrap_err();
 
-#[tokio::test]
-async fn a_refresh_answered_after_reconnecting_keeps_the_new_account() {
-    let other = InstagramToken {
-        access_token: Secret::new("IGAAT-other-account".into()),
-        user_id: "2001".into(),
-        username: Some("other".into()),
-        ..token()
-    };
-    let stored = refresh_racing(|store| save_token(store, &other).unwrap()).await;
-    assert_eq!(stored, Some(other));
+    assert!(err.to_string().contains("has been used"), "{err}");
+    assert!(!err.to_string().contains("app-secret"), "{err}");
 }
 
 #[test]
@@ -572,9 +484,19 @@ fn status_reports_expiry() {
         InstagramStatus {
             connected: true,
             username: Some("me".into()),
-            expires_at: Some("2026-11-30T00:00:00Z".into()),
+            expires_at: None,
         }
     );
-    assert!(!InstagramStatus::of(Some(&token()), datetime!(2026-12-01 00:00 UTC)).connected);
+    let expiring = InstagramToken {
+        expires_at: Some(datetime!(2026-11-30 00:00 UTC)),
+        ..token()
+    };
+    assert_eq!(
+        InstagramStatus::of(Some(&expiring), now)
+            .expires_at
+            .as_deref(),
+        Some("2026-11-30T00:00:00Z")
+    );
+    assert!(!InstagramStatus::of(Some(&expiring), datetime!(2026-12-01 00:00 UTC)).connected);
     assert!(!InstagramStatus::of(None, now).connected);
 }

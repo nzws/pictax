@@ -46,12 +46,16 @@ pub struct StagingSettings {
     pub public_base_url: String,
 }
 
-/// Instagram app identifiers. The client secret and tokens live in the macOS keychain.
+/// Meta app identifiers for Unified login. The app secret and tokens live in the macOS
+/// keychain.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase", default)]
 #[ts(export)]
 pub struct InstagramSettings {
+    /// The Meta (Facebook) app id, sent as `client_id`.
     pub app_id: String,
+    /// The login configuration id shown under "API setup with Unified login".
+    pub config_id: String,
     pub redirect_uri: String,
 }
 

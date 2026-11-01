@@ -11,7 +11,10 @@
     "dialog:allow-ask",
     {
       "identifier": "opener:allow-open-url",
-      "allow": [{ "url": "https://www.instagram.com/*" }]
+      "allow": [
+        { "url": "https://www.instagram.com/*" },
+        { "url": "https://www.facebook.com/*/dialog/oauth*" }
+      ]
     }
   ]
 }
