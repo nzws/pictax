@@ -11,6 +11,15 @@ function photo(name: string): HTMLElement {
   return within(grid()).getByRole('button', { name: new RegExp(`^${name}\\.`, 'u') });
 }
 
+/** The corner checkbox of a photo cell. */
+function checkbox(name: string): Element {
+  const box = photo(name).querySelector('[data-select-toggle]');
+  if (box === null) {
+    throw new Error(`no checkbox on ${name}`);
+  }
+  return box;
+}
+
 /** File names (without extension) of the selected photos, in grid order. */
 function pressedNames(): string[] {
   return within(grid())
@@ -29,6 +38,31 @@ describe('library grid keyboard', () => {
 
     await user.keyboard('{Shift>}{ArrowRight}{/Shift}');
     expect(pressedNames()).toStrictEqual(['DSC01002', 'DSC01003']);
+  });
+
+  it('adds and removes photos with Command-click', async () => {
+    const { user } = await renderApp();
+    await user.click(photo('DSC01001'));
+    await user.keyboard('{Meta>}');
+    await user.click(photo('DSC01003'));
+    await user.click(photo('DSC01005'));
+    await user.keyboard('{/Meta}');
+    expect(pressedNames()).toStrictEqual(['DSC01001', 'DSC01003', 'DSC01005']);
+
+    await user.keyboard('{Meta>}');
+    await user.click(photo('DSC01003'));
+    await user.keyboard('{/Meta}');
+    expect(pressedNames()).toStrictEqual(['DSC01001', 'DSC01005']);
+  });
+
+  it('adds and removes photos with the corner checkbox', async () => {
+    const { user } = await renderApp();
+    await user.click(photo('DSC01001'));
+    await user.click(checkbox('DSC01003'));
+    expect(pressedNames()).toStrictEqual(['DSC01001', 'DSC01003']);
+
+    await user.click(checkbox('DSC01001'));
+    expect(pressedNames()).toStrictEqual(['DSC01003']);
   });
 
   it('moves down a row within a group, keeping the column', async () => {
