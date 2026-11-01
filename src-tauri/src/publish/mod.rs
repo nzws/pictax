@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::Notify;
 use ts_rs::TS;
 
+use crate::draft::location::PostLocation;
 use crate::edit::{Aspect, EditRecipe};
 use crate::error::{AppError, AppResult};
 use crate::ids::{DraftId, JobId, PhotoId};
@@ -263,6 +264,9 @@ pub struct JobSnapshot {
     pub title: String,
     pub caption: String,
     pub aspect: Aspect,
+    /// Absent in snapshots taken before locations existed.
+    #[serde(default)]
+    pub location: Option<PostLocation>,
     pub items: Vec<SnapshotItem>,
 }
 
@@ -369,6 +373,7 @@ pub struct JobSummary {
     pub draft_id: Option<DraftId>,
     pub title: String,
     pub caption: String,
+    pub location_name: Option<String>,
     pub publisher: PublisherKind,
     pub state: JobState,
     pub item_count: u32,

@@ -69,12 +69,14 @@ export function CarouselPreview({
   aspect,
   caption,
   title,
+  location,
 }: {
   ids: readonly PhotoId[];
   photos: ReadonlyMap<PhotoId, PhotoSummary>;
   aspect: Aspect;
   caption: string;
   title: string;
+  location: string | null;
 }): React.JSX.Element {
   const track = useRef<HTMLDivElement>(null);
   const [index, setIndex] = useState(0);
@@ -101,7 +103,14 @@ export function CarouselPreview({
         <span className="size-7 rounded-full bg-[conic-gradient(#e8b04a,#d0675c,#8b6fd6,#e8b04a)] p-[2px]">
           <span className="bg-raised block size-full rounded-full border-2 border-black" />
         </span>
-        <span className="text-[12.5px] font-semibold">{account}</span>
+        <span className="flex min-w-0 flex-col">
+          <span className="text-[12.5px] font-semibold">{account}</span>
+          {location === null ? null : (
+            <span className="text-2xs min-w-0 truncate" title={location}>
+              {location}
+            </span>
+          )}
+        </span>
         <span className="text-2xs text-ink-3 ml-auto min-w-0 truncate" title={title}>
           {title}
         </span>

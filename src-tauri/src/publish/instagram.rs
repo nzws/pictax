@@ -13,8 +13,8 @@ use time::OffsetDateTime;
 use ts_rs::TS;
 
 use super::publisher::{
-    ApiError, ApiErrorKind, ContainerStatus, ImageRole, PublishError, PublishResult, Publisher,
-    Quota,
+    ApiError, ApiErrorKind, ContainerStatus, ImageRole, PostFields, PublishError, PublishResult,
+    Publisher, Quota,
 };
 use super::secrets::{InstagramToken, Secret, SignIn};
 use super::{BoxFuture, ContainerId, MediaId};
@@ -236,6 +236,15 @@ impl InstagramPublisher {
     }
 }
 
+fn push_post_fields<'a>(form: &mut Vec<(&'static str, &'a str)>, post: PostFields<'a>) {
+    if !post.caption.is_empty() {
+        form.push(("caption", post.caption));
+    }
+    if let Some(location) = post.location {
+        form.push(("location_id", location.as_str()));
+    }
+}
+
 impl Publisher for InstagramPublisher {
     fn create_image_container<'a>(
         &'a self,
@@ -246,10 +255,7 @@ impl Publisher for InstagramPublisher {
             let mut form = vec![("image_url", image_url)];
             match role {
                 ImageRole::CarouselItem => form.push(("is_carousel_item", "true")),
-                ImageRole::Post { caption } if !caption.is_empty() => {
-                    form.push(("caption", caption));
-                }
-                ImageRole::Post { .. } => {}
+                ImageRole::Post(post) => push_post_fields(&mut form, post),
             }
             let created: Created = self.post(&format!("{}/media", self.user_id), &form).await?;
             Ok(ContainerId(created.id))
@@ -259,7 +265,7 @@ impl Publisher for InstagramPublisher {
     fn create_carousel_container<'a>(
         &'a self,
         children: &'a [ContainerId],
-        caption: &'a str,
+        post: PostFields<'a>,
     ) -> BoxFuture<'a, PublishResult<ContainerId>> {
         Box::pin(async move {
             let children = children
@@ -268,9 +274,7 @@ impl Publisher for InstagramPublisher {
                 .collect::<Vec<_>>()
                 .join(",");
             let mut form = vec![("media_type", "CAROUSEL"), ("children", children.as_str())];
-            if !caption.is_empty() {
-                form.push(("caption", caption));
-            }
+            push_post_fields(&mut form, post);
             let created: Created = self.post(&format!("{}/media", self.user_id), &form).await?;
             Ok(ContainerId(created.id))
         })

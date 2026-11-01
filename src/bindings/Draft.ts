@@ -4,8 +4,9 @@ import type { DraftId } from "./DraftId";
 import type { DraftIssue } from "./DraftIssue";
 import type { JobId } from "./JobId";
 import type { PhotoId } from "./PhotoId";
+import type { PostLocation } from "./PostLocation";
 
-export type Draft = { id: DraftId, title: string, caption: string, aspect: Aspect, 
+export type Draft = { id: DraftId, title: string, caption: string, aspect: Aspect, location: PostLocation | null, 
 /**
  * Ordered; the first item is the cover.
  */

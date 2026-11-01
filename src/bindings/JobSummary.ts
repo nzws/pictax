@@ -5,4 +5,4 @@ import type { JobState } from "./JobState";
 import type { PhotoId } from "./PhotoId";
 import type { PublisherKind } from "./PublisherKind";
 
-export type JobSummary = { id: JobId, draftId: DraftId | null, title: string, caption: string, publisher: PublisherKind, state: JobState, itemCount: number, coverPhotoId: PhotoId | null, renderedPaths: Array<string>, stepsDone: number, stepsTotal: number, attemptCount: number, lastError: string | null, mediaId: string | null, permalink: string | null, createdAt: string, updatedAt: string, };
+export type JobSummary = { id: JobId, draftId: DraftId | null, title: string, caption: string, locationName: string | null, publisher: PublisherKind, state: JobState, itemCount: number, coverPhotoId: PhotoId | null, renderedPaths: Array<string>, stepsDone: number, stepsTotal: number, attemptCount: number, lastError: string | null, mediaId: string | null, permalink: string | null, createdAt: string, updatedAt: string, };

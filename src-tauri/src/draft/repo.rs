@@ -2,12 +2,13 @@ use rusqlite::{Connection, OptionalExtension, params};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
+use super::location::PostLocation;
 use super::{Draft, DraftPatch, ItemState, dedupe, validate};
 use crate::edit::Aspect;
 use crate::edit::repo::parse_stored_recipe;
 use crate::error::{AppError, AppResult};
 use crate::events::{AppEvent, EventSink};
-use crate::ids::{DraftId, JobId, PhotoId};
+use crate::ids::{DraftId, JobId, LocationId, PhotoId};
 use crate::publish::{JobSnapshot, JobState, SnapshotItem};
 
 fn now() -> AppResult<String> {
@@ -45,6 +46,7 @@ pub fn get(conn: &Connection, draft_id: DraftId) -> AppResult<Draft> {
         )
         .optional()?
         .ok_or_else(|| not_found(draft_id))?;
+    let location = draft_location(conn, draft_id)?;
     let items = conn
         .prepare(
             "SELECT i.photo_id, p.import_state = 'ready' FROM draft_item i \
@@ -65,9 +67,26 @@ pub fn get(conn: &Connection, draft_id: DraftId) -> AppResult<Draft> {
         title,
         caption,
         aspect,
+        location,
         created_at,
         updated_at,
     })
+}
+
+fn draft_location(conn: &Connection, draft_id: DraftId) -> AppResult<Option<PostLocation>> {
+    Ok(conn
+        .query_row(
+            "SELECT l.id, l.name FROM draft d JOIN location l ON l.id = d.location_id \
+             WHERE d.id = ?1",
+            [draft_id],
+            |row| {
+                Ok(PostLocation {
+                    id: row.get(0)?,
+                    name: row.get(1)?,
+                })
+            },
+        )
+        .optional()?)
 }
 
 /// The job still working on this draft, if any. A finished job (published or cancelled)
@@ -125,6 +144,85 @@ pub fn update(
     }
     events.emit(AppEvent::DraftsChanged);
     get(conn, draft_id)
+}
+
+/// Sets or clears the draft's location. A chosen location moves to the top of the
+/// location history.
+pub fn set_location(
+    conn: &Connection,
+    events: &dyn EventSink,
+    draft_id: DraftId,
+    location_id: Option<&LocationId>,
+) -> AppResult<Draft> {
+    let tx = conn.unchecked_transaction()?;
+    let now = now()?;
+    if let Some(location_id) = location_id {
+        let used = tx.execute(
+            "UPDATE location SET last_used_at = ?2 WHERE id = ?1",
+            params![location_id, now],
+        )?;
+        if used == 0 {
+            return Err(AppError::NotFound(format!("location {location_id}")));
+        }
+    }
+    let changed = tx.execute(
+        "UPDATE draft SET location_id = ?2, updated_at = ?3 WHERE id = ?1",
+        params![draft_id, location_id, now],
+    )?;
+    if changed == 0 {
+        return Err(not_found(draft_id));
+    }
+    tx.commit()?;
+    events.emit(AppEvent::DraftsChanged);
+    if location_id.is_some() {
+        events.emit(AppEvent::LocationsChanged);
+    }
+    get(conn, draft_id)
+}
+
+/// The location history, most recently used first.
+pub fn list_locations(conn: &Connection) -> AppResult<Vec<PostLocation>> {
+    Ok(conn
+        .prepare("SELECT id, name FROM location ORDER BY last_used_at DESC, rowid DESC")?
+        .query_map([], |row| {
+            Ok(PostLocation {
+                id: row.get(0)?,
+                name: row.get(1)?,
+            })
+        })?
+        .collect::<Result<_, _>>()?)
+}
+
+/// Adds a location to the history, or renames it and moves it to the top when the id is
+/// already there. The name was already checked by `location::resolve_name`.
+pub fn save_location(
+    conn: &Connection,
+    events: &dyn EventSink,
+    location: &PostLocation,
+) -> AppResult<()> {
+    conn.execute(
+        "INSERT INTO location (id, name, last_used_at) VALUES (?1, ?2, ?3) \
+         ON CONFLICT (id) DO UPDATE SET name = excluded.name, last_used_at = excluded.last_used_at",
+        params![location.id, location.name, now()?],
+    )?;
+    events.emit(AppEvent::LocationsChanged);
+    events.emit(AppEvent::DraftsChanged);
+    Ok(())
+}
+
+/// Removes a location from the history and from every draft that uses it. Queued jobs
+/// keep the copy in their snapshot.
+pub fn delete_location(
+    conn: &Connection,
+    events: &dyn EventSink,
+    location_id: &LocationId,
+) -> AppResult<()> {
+    if conn.execute("DELETE FROM location WHERE id = ?1", [location_id])? == 0 {
+        return Err(AppError::NotFound(format!("location {location_id}")));
+    }
+    events.emit(AppEvent::LocationsChanged);
+    events.emit(AppEvent::DraftsChanged);
+    Ok(())
 }
 
 /// Replaces the ordered items in one transaction. Repeated ids keep their first position.
@@ -189,6 +287,7 @@ pub fn load_snapshot(conn: &Connection, draft_id: DraftId) -> AppResult<JobSnaps
         )
         .optional()?
         .ok_or_else(|| not_found(draft_id))?;
+    let location = draft_location(conn, draft_id)?;
     let rows = conn
         .prepare(
             "SELECT i.photo_id, p.source_path, r.recipe_json FROM draft_item i \
@@ -218,6 +317,7 @@ pub fn load_snapshot(conn: &Connection, draft_id: DraftId) -> AppResult<JobSnaps
         title,
         caption,
         aspect,
+        location,
         items,
     })
 }
@@ -445,5 +545,108 @@ mod tests {
                 (a, "/lib/0.jpg", edited)
             ]
         );
+    }
+
+    fn location(id: &str, name: &str) -> PostLocation {
+        PostLocation {
+            id: LocationId::try_from(id.to_owned()).unwrap(),
+            name: name.to_owned(),
+        }
+    }
+
+    #[test]
+    fn saving_a_known_location_renames_it_and_moves_it_up() {
+        let fx = fixture();
+        let conn = fx.db.lock();
+        save_location(&conn, &fx.sink, &location("1", "Aalto")).unwrap();
+        save_location(&conn, &fx.sink, &location("2", "Fazer")).unwrap();
+        assert_eq!(
+            list_locations(&conn).unwrap(),
+            [location("2", "Fazer"), location("1", "Aalto")]
+        );
+        save_location(&conn, &fx.sink, &location("1", "Café Aalto")).unwrap();
+        assert_eq!(
+            list_locations(&conn).unwrap(),
+            [location("1", "Café Aalto"), location("2", "Fazer")]
+        );
+        drop(conn);
+    }
+
+    #[test]
+    fn choosing_a_location_sets_it_and_moves_it_up() {
+        let fx = fixture();
+        let conn = fx.db.lock();
+        let draft = create(&conn, &fx.sink, "t", Aspect::Square, &fx.photos[..1]).unwrap();
+        assert_eq!(draft.location, None);
+        save_location(&conn, &fx.sink, &location("1", "Aalto")).unwrap();
+        save_location(&conn, &fx.sink, &location("2", "Fazer")).unwrap();
+        fx.sink.take();
+
+        let one = location("1", "Aalto");
+        let set = set_location(&conn, &fx.sink, draft.id, Some(&one.id)).unwrap();
+        assert_eq!(set.location, Some(one.clone()));
+        assert_eq!(get(&conn, draft.id).unwrap().location, Some(one.clone()));
+        assert_eq!(list_locations(&conn).unwrap().first(), Some(&one));
+        assert!(matches!(
+            fx.sink.take()[..],
+            [AppEvent::DraftsChanged, AppEvent::LocationsChanged]
+        ));
+
+        let cleared = set_location(&conn, &fx.sink, draft.id, None).unwrap();
+        assert_eq!(cleared.location, None);
+        drop(conn);
+    }
+
+    #[test]
+    fn unknown_location_or_draft_changes_nothing() {
+        let fx = fixture();
+        let conn = fx.db.lock();
+        let draft = create(&conn, &fx.sink, "t", Aspect::Square, &fx.photos[..1]).unwrap();
+        let known = location("1", "Aalto");
+        save_location(&conn, &fx.sink, &known).unwrap();
+        set_location(&conn, &fx.sink, draft.id, Some(&known.id)).unwrap();
+        fx.sink.take();
+
+        let unknown = location("9", "?");
+        assert!(matches!(
+            set_location(&conn, &fx.sink, draft.id, Some(&unknown.id)),
+            Err(AppError::NotFound(_))
+        ));
+        assert!(matches!(
+            set_location(&conn, &fx.sink, DraftId(999), Some(&known.id)),
+            Err(AppError::NotFound(_))
+        ));
+        assert_eq!(get(&conn, draft.id).unwrap().location, Some(known));
+        drop(conn);
+        assert!(fx.sink.take().is_empty());
+    }
+
+    #[test]
+    fn deleting_a_location_clears_drafts_but_not_snapshots() {
+        let fx = fixture();
+        let conn = fx.db.lock();
+        let draft = create(&conn, &fx.sink, "t", Aspect::Square, &fx.photos[..1]).unwrap();
+        let aalto = location("1", "Aalto");
+        save_location(&conn, &fx.sink, &aalto).unwrap();
+        set_location(&conn, &fx.sink, draft.id, Some(&aalto.id)).unwrap();
+        let snapshot = load_snapshot(&conn, draft.id).unwrap();
+        assert_eq!(snapshot.location, Some(aalto.clone()));
+
+        delete_location(&conn, &fx.sink, &aalto.id).unwrap();
+        assert_eq!(get(&conn, draft.id).unwrap().location, None);
+        assert_eq!(list_locations(&conn).unwrap(), []);
+        assert_eq!(snapshot.location, Some(aalto.clone()));
+        assert!(matches!(
+            delete_location(&conn, &fx.sink, &aalto.id),
+            Err(AppError::NotFound(_))
+        ));
+        drop(conn);
+    }
+
+    #[test]
+    fn snapshots_without_a_location_still_load() {
+        let json = r#"{"title":"t","caption":"","aspect":"square","items":[]}"#;
+        let snapshot: JobSnapshot = serde_json::from_str(json).unwrap();
+        assert_eq!(snapshot.location, None);
     }
 }

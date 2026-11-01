@@ -1,6 +1,7 @@
 import type { DraftId } from '../bindings/DraftId';
 import type { GroupId } from '../bindings/GroupId';
 import type { JobId } from '../bindings/JobId';
+import type { LocationId } from '../bindings/LocationId';
 import type { PhotoId } from '../bindings/PhotoId';
 import type { RootId } from '../bindings/RootId';
 
@@ -29,3 +30,12 @@ export const groupId = (value: number): GroupId => brand(isGroupId, value);
 export const rootId = (value: number): RootId => brand(isRootId, value);
 export const draftId = (value: number): DraftId => brand(isDraftId, value);
 export const jobId = (value: number): JobId => brand(isJobId, value);
+
+const isLocationId = (value: string): value is LocationId => /^\d{1,30}$/u.test(value);
+
+export function locationId(value: string): LocationId {
+  if (!isLocationId(value)) {
+    throw new RangeError(`not a valid location id: ${value}`);
+  }
+  return value;
+}

@@ -36,6 +36,7 @@ impl JobRow {
             draft_id: self.draft_id,
             title: self.snapshot.title.clone(),
             caption: self.snapshot.caption.clone(),
+            location_name: self.snapshot.location.as_ref().map(|l| l.name.clone()),
             publisher: self.publisher,
             state: self.state,
             item_count: u32::try_from(self.snapshot.items.len()).unwrap_or(u32::MAX),

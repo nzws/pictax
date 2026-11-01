@@ -6,14 +6,23 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use super::{BoxFuture, ContainerId, MediaId};
+use crate::ids::LocationId;
+
+/// What the post itself carries. It goes on the single image or on the carousel parent;
+/// carousel children accept neither field.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PostFields<'a> {
+    pub caption: &'a str,
+    pub location: Option<&'a LocationId>,
+}
 
 /// Where an image container sits in the post.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ImageRole<'a> {
-    /// A child of a carousel. Children carry no caption.
+    /// A child of a carousel.
     CarouselItem,
     /// The whole post when it has a single photo.
-    Post { caption: &'a str },
+    Post(PostFields<'a>),
 }
 
 /// `status_code` of a media container.
@@ -159,7 +168,7 @@ pub trait Publisher: Send + Sync + std::fmt::Debug {
     fn create_carousel_container<'a>(
         &'a self,
         children: &'a [ContainerId],
-        caption: &'a str,
+        post: PostFields<'a>,
     ) -> BoxFuture<'a, PublishResult<ContainerId>>;
 
     fn container_status<'a>(
@@ -189,6 +198,8 @@ struct MockState {
     next_id: u64,
     containers: HashMap<String, MockContainer>,
     published: u32,
+    /// Caption and location of each post-level container, in creation order.
+    posts: Vec<(String, Option<LocationId>)>,
 }
 
 /// In-memory Instagram for development. Its state outlives any one worker, the way
@@ -230,6 +241,15 @@ impl MockPublisher {
         effect(&mut self.lock())
     }
 
+    fn create_post(&self, state: &mut MockState, post: PostFields<'_>) -> ContainerId {
+        state
+            .posts
+            .push((post.caption.to_owned(), post.location.cloned()));
+        self.create(state)
+    }
+
+    /// Caption and location of each post-level container created so far.
+    #[must_use]
     fn create(&self, state: &mut MockState) -> ContainerId {
         state.next_id += 1;
         let id = format!("{}-{}", self.id_prefix, state.next_id);
@@ -248,6 +268,10 @@ impl MockPublisher {
 impl MockPublisher {
     pub fn published_count(&self) -> u32 {
         self.lock().published
+    }
+
+    pub fn posts(&self) -> Vec<(String, Option<LocationId>)> {
+        self.lock().posts.clone()
     }
 
     pub fn expire(&self, container: &ContainerId) {
@@ -276,17 +300,22 @@ impl Publisher for MockPublisher {
     fn create_image_container<'a>(
         &'a self,
         _image_url: &'a str,
-        _role: ImageRole<'a>,
+        role: ImageRole<'a>,
     ) -> BoxFuture<'a, PublishResult<ContainerId>> {
-        Box::pin(self.call(|state| Ok(self.create(state))))
+        Box::pin(self.call(move |state| {
+            Ok(match role {
+                ImageRole::CarouselItem => self.create(state),
+                ImageRole::Post(post) => self.create_post(state, post),
+            })
+        }))
     }
 
     fn create_carousel_container<'a>(
         &'a self,
         children: &'a [ContainerId],
-        _caption: &'a str,
+        post: PostFields<'a>,
     ) -> BoxFuture<'a, PublishResult<ContainerId>> {
-        Box::pin(self.call(|state| {
+        Box::pin(self.call(move |state| {
             let ready = children.iter().all(|child| {
                 state
                     .containers
@@ -294,7 +323,7 @@ impl Publisher for MockPublisher {
                     .is_some_and(|c| c.status == ContainerStatus::Finished)
             });
             if ready {
-                Ok(self.create(state))
+                Ok(self.create_post(state, post))
             } else {
                 Err(mock_api_error(
                     ApiErrorKind::ContainerNotReady,
@@ -429,7 +458,13 @@ mod tests {
             ContainerStatus::Finished
         );
         let parent = mock
-            .create_carousel_container(std::slice::from_ref(&child), "hi")
+            .create_carousel_container(
+                std::slice::from_ref(&child),
+                PostFields {
+                    caption: "hi",
+                    location: None,
+                },
+            )
             .await
             .unwrap();
         assert!(mock.publish(&parent).await.is_err());

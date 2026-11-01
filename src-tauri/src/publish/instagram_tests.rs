@@ -4,6 +4,7 @@ use wiremock::matchers::{method, path, query_param};
 use wiremock::{Mock, MockServer, Request, ResponseTemplate};
 
 use super::*;
+use crate::ids::LocationId;
 
 const TOKEN: &str = "IGAAT-secret-token";
 
@@ -89,9 +90,10 @@ async fn a_single_photo_post_carries_its_caption() {
     let id = publisher(&server)
         .create_image_container(
             "https://cdn.example.com/a.jpg",
-            ImageRole::Post {
+            ImageRole::Post(PostFields {
                 caption: "Harbour #sea",
-            },
+                location: None,
+            }),
         )
         .await
         .unwrap();
@@ -100,6 +102,35 @@ async fn a_single_photo_post_carries_its_caption() {
     let sent = form(&only_request(&server).await);
     assert_eq!(sent["caption"], "Harbour #sea");
     assert!(!sent.contains_key("is_carousel_item"));
+    assert!(!sent.contains_key("location_id"));
+}
+
+#[tokio::test]
+async fn a_single_photo_post_carries_its_location() {
+    let server = MockServer::start().await;
+    answer(
+        &server,
+        "POST",
+        "/v26.0/1784/media",
+        ResponseTemplate::new(200).set_body_json(json!({"id": "p1"})),
+    )
+    .await;
+    let location = LocationId::try_from("213385402".to_owned()).unwrap();
+
+    publisher(&server)
+        .create_image_container(
+            "https://cdn.example.com/a.jpg",
+            ImageRole::Post(PostFields {
+                caption: "",
+                location: Some(&location),
+            }),
+        )
+        .await
+        .unwrap();
+
+    let sent = form(&only_request(&server).await);
+    assert_eq!(sent["location_id"], "213385402");
+    assert!(!sent.contains_key("caption"));
 }
 
 #[tokio::test]
@@ -114,7 +145,13 @@ async fn the_carousel_parent_lists_children_in_order() {
     .await;
 
     publisher(&server)
-        .create_carousel_container(&[ContainerId("c2".into()), ContainerId("c1".into())], "hi")
+        .create_carousel_container(
+            &[ContainerId("c2".into()), ContainerId("c1".into())],
+            PostFields {
+                caption: "hi",
+                location: Some(&LocationId::try_from("42".to_owned()).unwrap()),
+            },
+        )
         .await
         .unwrap();
 
@@ -122,6 +159,7 @@ async fn the_carousel_parent_lists_children_in_order() {
     assert_eq!(sent["media_type"], "CAROUSEL");
     assert_eq!(sent["children"], "c2,c1");
     assert_eq!(sent["caption"], "hi");
+    assert_eq!(sent["location_id"], "42");
 }
 
 #[tokio::test]

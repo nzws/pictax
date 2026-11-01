@@ -12,7 +12,7 @@ use tokio::task::JoinSet;
 
 use super::jobs::{self, JobRow};
 use super::publisher::{
-    ApiErrorKind, ContainerStatus, ImageRole, PublishError, PublishResult, Publisher,
+    ApiErrorKind, ContainerStatus, ImageRole, PostFields, PublishError, PublishResult, Publisher,
 };
 use super::render::Renderer;
 use super::stage::{Stager, staging_key};
@@ -516,6 +516,11 @@ impl Worker {
     async fn prepare_containers(&self, job: &mut JobRow, publisher: &Arc<dyn Publisher>) -> Step {
         self.drop_stale_containers(job, publisher.as_ref()).await?;
         let caption = job.snapshot.caption.clone();
+        let location = job.snapshot.location.as_ref().map(|l| l.id.clone());
+        let post = PostFields {
+            caption: &caption,
+            location: location.as_ref(),
+        };
         let children = if job.snapshot.is_carousel() {
             Some(self.create_children(job, publisher).await?)
         } else {
@@ -523,9 +528,7 @@ impl Worker {
         };
         if job.progress.container.is_none() {
             let container = if let Some(children) = &children {
-                publisher
-                    .create_carousel_container(children, &caption)
-                    .await?
+                publisher.create_carousel_container(children, post).await?
             } else {
                 let url = job
                     .progress
@@ -535,7 +538,7 @@ impl Worker {
                     .map(|asset| asset.url.clone())
                     .ok_or_else(|| Stop::Failed("the photo was not uploaded".into()))?;
                 publisher
-                    .create_image_container(&url, ImageRole::Post { caption: &caption })
+                    .create_image_container(&url, ImageRole::Post(post))
                     .await?
             };
             job.progress.container = Some(container);

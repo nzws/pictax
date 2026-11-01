@@ -4,6 +4,7 @@ use ts_rs::TS;
 use crate::edit::Aspect;
 use crate::error::{AppError, AppResult};
 use crate::ids::{DraftId, JobId, PhotoId};
+use location::PostLocation;
 
 /// Limits from `docs/instagram-api.md` (Instagram Login content publishing).
 pub mod limits {
@@ -21,6 +22,7 @@ pub struct Draft {
     pub title: String,
     pub caption: String,
     pub aspect: Aspect,
+    pub location: Option<PostLocation>,
     /// Ordered; the first item is the cover.
     pub photo_ids: Vec<PhotoId>,
     pub created_at: String,
@@ -164,6 +166,7 @@ pub fn dedupe(photo_ids: &[PhotoId]) -> Vec<PhotoId> {
 }
 
 pub mod commands;
+pub mod location;
 pub mod repo;
 
 #[cfg(test)]

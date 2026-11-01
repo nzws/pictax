@@ -4,6 +4,7 @@ import type { DraftId } from '../../bindings/DraftId';
 import type { DraftPatch } from '../../bindings/DraftPatch';
 import type { JobId } from '../../bindings/JobId';
 import type { JobSummary } from '../../bindings/JobSummary';
+import type { LocationId } from '../../bindings/LocationId';
 import type { PhotoId } from '../../bindings/PhotoId';
 import type { PublisherKind } from '../../bindings/PublisherKind';
 import type { ReviewResolution } from '../../bindings/ReviewResolution';
@@ -17,6 +18,7 @@ import {
   advance,
   stepsBeforeApproval,
 } from './fake-job-steps';
+import { FakeLocations } from './fake-locations';
 import { fail, now } from './fake-store';
 import type { FakeStore } from './fake-store';
 
@@ -25,6 +27,7 @@ interface DraftRecord {
   title: string;
   caption: string;
   aspect: Aspect;
+  locationId: LocationId | null;
   photoIds: PhotoId[];
   createdAt: string;
   updatedAt: string;
@@ -37,6 +40,7 @@ export class FakePublishing {
   readonly #publisher: () => PublisherKind;
   readonly #render: (photoId: PhotoId, aspect: Aspect) => string;
   readonly #drafts = new Map<DraftId, DraftRecord>();
+  readonly locations: FakeLocations;
   readonly #jobs = new Map<JobId, JobSummary>();
   /** What each job froze from its draft, as `enqueue_draft` snapshots it. */
   readonly #snapshots = new Map<JobId, { photoIds: PhotoId[]; aspect: Aspect }>();
@@ -54,6 +58,7 @@ export class FakePublishing {
     },
   ) {
     this.#store = store;
+    this.locations = new FakeLocations(store);
     const live = (job: JobSummary): PhotoId[] =>
       job.state === 'cancelled' ? [] : (this.#snapshots.get(job.id)?.photoIds ?? []);
     store.postedPhotoIds = () => new Set([...this.#jobs.values()].flatMap((job) => live(job)));
@@ -83,8 +88,11 @@ export class FakePublishing {
   }
 
   #view(draft: DraftRecord): Draft {
+    // A location deleted from the history reads as none, like `ON DELETE SET NULL`.
+    const { locationId: location, ...rest } = draft;
     return {
-      ...draft,
+      ...rest,
+      location: this.locations.get(location),
       photoIds: [...draft.photoIds],
       activeJobId: this.#activeJobFor(draft.id)?.id ?? null,
       issues: draftIssues(draft.caption, draft.photoIds, (id) => this.#store.isAvailable(id)),
@@ -104,6 +112,7 @@ export class FakePublishing {
       title: title.trim() || '無題の下書き',
       caption: '',
       aspect,
+      locationId: null,
       photoIds: [...new Set(photoIds)],
       createdAt: stamp,
       updatedAt: stamp,
@@ -139,6 +148,15 @@ export class FakePublishing {
     return this.#touch(draft);
   }
 
+  setDraftLocation(id: DraftId, location: LocationId | null): Draft {
+    const draft = this.#draft(id);
+    if (location !== null) {
+      this.locations.touch(location);
+    }
+    draft.locationId = location;
+    return this.#touch(draft);
+  }
+
   deleteDraft(id: DraftId): null {
     this.#draft(id);
     if (this.#activeJobFor(id) !== undefined) {
@@ -160,51 +178,16 @@ export class FakePublishing {
     return structuredClone(job);
   }
 
-  enqueue(id: DraftId): JobSummary {
-    const draft = this.#view(this.#draft(id));
-    if (draft.activeJobId !== null) {
-      fail('conflict', 'この下書きはすでに投稿キューにあります');
-    }
-    if (draft.issues.length > 0) {
-      fail('invalid', '下書きに問題があるため投稿キューに追加できません');
-    }
+  /** Adds a queued job for the draft as it is now, frozen like `enqueue_draft` snapshots it. */
+  #addJob(view: Draft, patch: Partial<JobSummary> = {}): JobSummary {
     const stamp = now();
-    const itemCount = draft.photoIds.length;
-    const job: JobSummary = {
-      id: jobId(this.#nextJob),
-      draftId: draft.id,
-      title: draft.title,
-      caption: draft.caption,
-      publisher: this.#publisher(),
-      state: 'queued',
-      itemCount,
-      coverPhotoId: draft.photoIds[0] ?? null,
-      renderedPaths: [],
-      stepsDone: 0,
-      stepsTotal: stepsBeforeApproval(itemCount) + 1,
-      attemptCount: 1,
-      lastError: null,
-      mediaId: null,
-      permalink: null,
-      createdAt: stamp,
-      updatedAt: stamp,
-    };
-    this.#nextJob += 1;
-    this.#jobs.set(job.id, job);
-    this.#snapshots.set(job.id, { photoIds: [...draft.photoIds], aspect: draft.aspect });
-    return this.#changed(job);
-  }
-
-  /** Inserts a job in any state, for the worst-case scenario. */
-  seedJob(draft: DraftId, patch: Partial<JobSummary>): void {
-    const stamp = now();
-    const view = this.#view(this.#draft(draft));
     const itemCount = view.photoIds.length;
     const job: JobSummary = {
       id: jobId(this.#nextJob),
-      draftId: draft,
+      draftId: view.id,
       title: view.title,
       caption: view.caption,
+      locationName: view.location?.name ?? null,
       publisher: this.#publisher(),
       state: 'queued',
       itemCount,
@@ -223,6 +206,24 @@ export class FakePublishing {
     this.#nextJob += 1;
     this.#jobs.set(job.id, job);
     this.#snapshots.set(job.id, { photoIds: [...view.photoIds], aspect: view.aspect });
+    return job;
+  }
+
+  enqueue(id: DraftId): JobSummary {
+    const draft = this.#view(this.#draft(id));
+    if (draft.activeJobId !== null) {
+      fail('conflict', 'この下書きはすでに投稿キューにあります');
+    }
+    if (draft.issues.length > 0) {
+      fail('invalid', '下書きに問題があるため投稿キューに追加できません');
+    }
+    return this.#changed(this.#addJob(draft));
+  }
+
+  /** Inserts a job in any state, for the worst-case scenario. */
+  seedJob(draft: DraftId, patch: Partial<JobSummary>): void {
+    const view = this.#view(this.#draft(draft));
+    const job = this.#addJob(view, patch);
     if (RENDERED_STATES.has(job.state)) {
       job.renderedPaths = view.photoIds.map((_, index) => this.#renderItem(job.id, index));
     }

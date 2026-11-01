@@ -8,6 +8,7 @@ import type { Aspect } from '../../bindings/Aspect';
 import type { Draft } from '../../bindings/Draft';
 import type { DraftId } from '../../bindings/DraftId';
 import type { PhotoId } from '../../bindings/PhotoId';
+import type { PhotoSummary } from '../../bindings/PhotoSummary';
 import { TITLE_MAX_CHARS, draftIssues, titleError } from '../../lib/caption';
 import { JOB_STATE } from '../../lib/job-state';
 import { Button } from '../../ui/button';
@@ -15,7 +16,9 @@ import { Segmented } from '../../ui/segmented';
 import { ConfirmDialog } from '../../ui/sheet';
 import { CaptionField, IssueList } from './caption-field';
 import { CarouselPreview } from './carousel-preview';
+import { LocationField } from './location-field';
 import { SortableItems } from './sortable-items';
+import { useDraftLocation } from './use-draft-location';
 import { useDraftWriter } from './use-draft-writer';
 
 const ASPECT_OPTIONS = [
@@ -94,6 +97,15 @@ function useOpenEditor(
   };
 }
 
+/** Every library photo by id, for the item list and preview. */
+function usePhotoMap(): ReadonlyMap<PhotoId, PhotoSummary> {
+  const backend = useBackend();
+  const query = useBackendQuery('photos:all', () => backend.invoke('list_photos', { filter: {} }), [
+    'photosChanged',
+  ]);
+  return useMemo(() => new Map((query.data ?? []).map((photo) => [photo.id, photo])), [query.data]);
+}
+
 function Composer({ draft }: { draft: Draft }): React.JSX.Element {
   const backend = useBackend();
   const navigate = useApp((state) => state.navigate);
@@ -105,17 +117,10 @@ function Composer({ draft }: { draft: Draft }): React.JSX.Element {
   const [caption, setCaption] = useState(draft.caption);
   const [items, setItems] = useState<readonly PhotoId[]>(draft.photoIds);
   const [aspect, setAspect] = useState<Aspect>(draft.aspect);
+  const place = useDraftLocation(draft);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [busy, setBusy] = useState(false);
-  const photosQuery = useBackendQuery(
-    'photos:all',
-    () => backend.invoke('list_photos', { filter: {} }),
-    ['photosChanged'],
-  );
-  const photos = useMemo(
-    () => new Map((photosQuery.data ?? []).map((photo) => [photo.id, photo])),
-    [photosQuery.data],
-  );
+  const photos = usePhotoMap();
   const unavailable = new Set(
     draft.issues.flatMap((issue) => (issue.kind === 'photoUnavailable' ? [issue.photoId] : [])),
   );
@@ -137,6 +142,7 @@ function Composer({ draft }: { draft: Draft }): React.JSX.Element {
 
   const enqueue = async (): Promise<void> => {
     setBusy(true);
+    await place.settled();
     if (!(await writer.flush())) {
       setBusy(false);
       toast.error('下書きの保存に失敗したため、投稿キューへの追加を中止しました');
@@ -195,6 +201,7 @@ function Composer({ draft }: { draft: Draft }): React.JSX.Element {
             aspect={aspect}
             caption={caption}
             title={title}
+            location={place.location?.name ?? null}
           />
         </section>
         <section
@@ -220,6 +227,11 @@ function Composer({ draft }: { draft: Draft }): React.JSX.Element {
               writer.change({ patch: { caption: next } }, 'later');
             }}
             disabled={locked}
+          />
+          <LocationField
+            location={place.location}
+            disabled={locked}
+            onChoose={(id) => place.choose(id)}
           />
           <IssueList issues={issues} />
           <div className="mt-auto flex flex-col gap-2">

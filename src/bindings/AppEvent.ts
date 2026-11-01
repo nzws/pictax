@@ -3,4 +3,4 @@ import type { ImportProgress } from "./ImportProgress";
 import type { JobSummary } from "./JobSummary";
 import type { PhotoId } from "./PhotoId";
 
-export type AppEvent = { "type": "importProgress", progress: ImportProgress, } | { "type": "photosChanged", photoIds: Array<PhotoId>, } | { "type": "groupsChanged" } | { "type": "draftsChanged" } | { "type": "jobChanged", job: JobSummary, };
+export type AppEvent = { "type": "importProgress", progress: ImportProgress, } | { "type": "photosChanged", photoIds: Array<PhotoId>, } | { "type": "groupsChanged" } | { "type": "draftsChanged" } | { "type": "locationsChanged" } | { "type": "jobChanged", job: JobSummary, };

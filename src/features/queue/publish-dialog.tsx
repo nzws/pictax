@@ -84,6 +84,10 @@ export function PublishDialog({
           <dd className="truncate">{job.title}</dd>
           <dt className="text-ink-3">枚数</dt>
           <dd className="tabular">{job.itemCount}枚</dd>
+          <dt className="text-ink-3">場所</dt>
+          <dd className="truncate">
+            {job.locationName ?? <span className="text-ink-3">（なし）</span>}
+          </dd>
           <dt className="text-ink-3">投稿先</dt>
           <dd>{PUBLISHER_LABEL[job.publisher]}</dd>
         </dl>

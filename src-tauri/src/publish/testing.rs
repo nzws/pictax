@@ -7,8 +7,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use super::publisher::{
-    ApiError, ApiErrorKind, ContainerStatus, ImageRole, MockPublisher, PublishError, PublishResult,
-    Publisher, Quota,
+    ApiError, ApiErrorKind, ContainerStatus, ImageRole, MockPublisher, PostFields, PublishError,
+    PublishResult, Publisher, Quota,
 };
 use super::render::Renderer;
 use super::stage::{MockStager, Stager};
@@ -148,6 +148,10 @@ impl FaultyPublisher {
         self.instagram.published_count()
     }
 
+    pub fn posts(&self) -> Vec<(String, Option<crate::ids::LocationId>)> {
+        self.instagram.posts()
+    }
+
     fn begin(&self, op: Op) -> Option<Fault> {
         let mut ledger = self.ledger.lock().unwrap();
         *ledger.calls.entry(op).or_default() += 1;
@@ -215,11 +219,11 @@ impl Publisher for FaultyPublisher {
     fn create_carousel_container<'a>(
         &'a self,
         children: &'a [ContainerId],
-        caption: &'a str,
+        post: PostFields<'a>,
     ) -> BoxFuture<'a, PublishResult<ContainerId>> {
         self.wrap(
             Op::CreateCarousel,
-            self.instagram.create_carousel_container(children, caption),
+            self.instagram.create_carousel_container(children, post),
         )
     }
 

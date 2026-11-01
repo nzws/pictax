@@ -3,8 +3,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
 use super::*;
+use crate::draft::location::PostLocation;
+use crate::draft::repo as draft_repo;
 use crate::events::{AppEvent, RecordingSink};
-use crate::ids::{DraftId, PhotoId};
+use crate::ids::{DraftId, LocationId, PhotoId};
 use crate::publish::ReviewResolution;
 use crate::publish::jobs::fixtures::draft_with_photos;
 use crate::publish::publisher::{ApiErrorKind, MockPublisher};
@@ -333,6 +335,52 @@ fn a_single_photo_is_published_without_a_carousel() {
     assert_eq!(world.publisher.calls(Op::CreateImage), 1);
     assert_eq!(world.publisher.calls(Op::CreateCarousel), 0);
     assert_eq!(world.publisher.published_count(), 1);
+}
+
+/// Gives the draft a location, the way `set_draft_location` does.
+fn locate(world: &World, draft: DraftId, id: &str, name: &str) -> LocationId {
+    let location = PostLocation {
+        id: LocationId::try_from(id.to_owned()).unwrap(),
+        name: name.to_owned(),
+    };
+    let conn = world.db.lock();
+    draft_repo::save_location(&conn, world.events.as_ref(), &location).unwrap();
+    draft_repo::set_location(&conn, world.events.as_ref(), draft, Some(&location.id)).unwrap();
+    location.id
+}
+
+#[test]
+fn the_post_carries_the_location_frozen_at_enqueue() {
+    for photos in [1, 3] {
+        let world = World::new();
+        let process = world.start(&renderer());
+        let draft = draft_with_photos(&world.db, photos);
+        let location = locate(&world, draft, "213385402", "Cafe Aalto");
+        let id = world.enqueue_draft(draft);
+        assert_eq!(
+            world.job(id).summary().location_name.as_deref(),
+            Some("Cafe Aalto")
+        );
+        locate(&world, draft, "42", "Elsewhere");
+        process.wake.notify_one();
+        world.wait_for(id, JobState::AwaitingApproval);
+
+        assert_eq!(
+            world.publisher.posts(),
+            [("Harbour #sea".to_owned(), Some(location))],
+            "{photos} photos"
+        );
+    }
+}
+
+#[test]
+fn a_post_without_a_location_sends_none() {
+    let world = World::new();
+    let process = world.start(&renderer());
+    let id = world.enqueue(2);
+    process.wake.notify_one();
+    world.wait_for(id, JobState::AwaitingApproval);
+    assert_eq!(world.publisher.posts(), [("Harbour #sea".to_owned(), None)]);
 }
 
 #[test]

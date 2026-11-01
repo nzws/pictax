@@ -183,6 +183,14 @@ export function createFakeBackend(options: FakeBackendOptions = {}): Backend {
     update_draft: ({ draftId, patch }) => publishing.updateDraft(draftId, patch),
     set_draft_items: ({ draftId, photoIds }) => publishing.setDraftItems(draftId, photoIds),
     delete_draft: ({ draftId }) => publishing.deleteDraft(draftId),
+    set_draft_location: ({ draftId, locationId }) =>
+      publishing.setDraftLocation(draftId, locationId),
+    list_locations: () => publishing.locations.list(),
+    add_location: ({ link, name }) => publishing.locations.add(link, name),
+    delete_location: ({ locationId }) => {
+      publishing.locations.delete(locationId);
+      return null;
+    },
     enqueue_draft: ({ draftId }) => publishing.enqueue(draftId),
     list_jobs: () => publishing.listJobs(),
     approve_publish: ({ jobId }) => publishing.approve(jobId),

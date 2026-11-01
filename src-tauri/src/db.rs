@@ -11,6 +11,7 @@ const MIGRATIONS: &[M<'static>] = &[
     M::up(include_str!("../migrations/0002_photo_autoincrement.sql")).foreign_key_check(),
     M::up(include_str!("../migrations/0003_root_import_completed.sql")),
     M::up(include_str!("../migrations/0004_photo_hidden.sql")),
+    M::up(include_str!("../migrations/0005_location.sql")),
 ];
 
 /// Shared handle to the single SQLite connection. Callers hold the lock only for the
