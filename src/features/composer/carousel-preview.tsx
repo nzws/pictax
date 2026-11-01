@@ -2,6 +2,7 @@ import { clsx } from 'clsx';
 import { useEffect, useRef, useState } from 'react';
 
 import { useBackend } from '../../app/backend-context';
+import { useApp } from '../../app/store';
 import { useBackendQuery } from '../../app/use-backend-query';
 import type { Aspect } from '../../bindings/Aspect';
 import type { PhotoId } from '../../bindings/PhotoId';
@@ -24,6 +25,19 @@ function useRenderPreview(id: PhotoId, aspect: Aspect): string | null {
     (event) => event.type === 'photosChanged' && event.photoIds.includes(id),
   );
   return query.data ?? null;
+}
+
+/** The connected Instagram username, re-read when settings close since sign-in happens there. */
+function useAccountName(): string {
+  const backend = useBackend();
+  const settingsOpen = useApp((state) => state.settingsOpen);
+  const status = useBackendQuery(
+    `instagram-status:${settingsOpen ? 'open' : 'closed'}`,
+    () => backend.invoke('instagram_status'),
+    [],
+  );
+  const username = status.data?.connected === true ? status.data.username : null;
+  return username ?? 'your.account';
 }
 
 function Slide({
@@ -64,6 +78,7 @@ export function CarouselPreview({
 }): React.JSX.Element {
   const track = useRef<HTMLDivElement>(null);
   const [index, setIndex] = useState(0);
+  const account = useAccountName();
   const [cover] = ids;
   // A new cover (reorder or removal) brings the preview back to the first slide.
   useEffect(() => {
@@ -86,7 +101,7 @@ export function CarouselPreview({
         <span className="size-7 rounded-full bg-[conic-gradient(#e8b04a,#d0675c,#8b6fd6,#e8b04a)] p-[2px]">
           <span className="bg-raised block size-full rounded-full border-2 border-black" />
         </span>
-        <span className="text-[12.5px] font-semibold">your.account</span>
+        <span className="text-[12.5px] font-semibold">{account}</span>
         <span className="text-2xs text-ink-3 ml-auto min-w-0 truncate" title={title}>
           {title}
         </span>
@@ -153,7 +168,7 @@ export function CarouselPreview({
           </div>
         ) : null}
         <p className="text-ink line-clamp-3 text-[12.5px] leading-relaxed break-words whitespace-pre-wrap">
-          <span className="mr-1.5 font-semibold">your.account</span>
+          <span className="mr-1.5 font-semibold">{account}</span>
           {caption.length === 0 ? <span className="text-ink-3">キャプションなし</span> : caption}
         </p>
       </div>

@@ -181,6 +181,32 @@ describe('composer', () => {
     expect(draft?.title).toBe(before?.title);
   });
 
+  it('previews the post under the connected Instagram account', async () => {
+    const app = await renderApp();
+    await openComposerWithPickedPhotos(app);
+    const post = screen.getByRole('figure', { name: '投稿プレビュー' });
+    expect(within(post).getAllByText('your.account')).toHaveLength(2);
+
+    const settings = await app.backend.invoke('get_settings');
+    await app.backend.invoke('update_settings', {
+      settings: {
+        ...settings,
+        instagram: { appId: '1', configId: '2', redirectUri: 'https://localhost/callback' },
+      },
+    });
+    await app.backend.invoke('set_secret', { kind: 'instagramClientSecret', value: 's' });
+    const state = new URL(await app.backend.invoke('instagram_auth_url')).searchParams.get('state');
+    await app.backend.invoke('instagram_complete_auth', {
+      redirectedUrl: `https://localhost/callback?code=c&state=${state}`,
+    });
+    await app.user.click(screen.getByRole('button', { name: '設定' }));
+    await app.user.click(await screen.findByRole('button', { name: 'キャンセル' }));
+
+    await waitFor(() => {
+      expect(within(post).getAllByText('pictax.demo')).toHaveLength(2);
+    });
+  });
+
   it('previews each photo with its saved edit, cropped to the draft aspect', async () => {
     const app = await renderApp();
     await openComposerWithPickedPhotos(app);
