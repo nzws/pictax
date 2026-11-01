@@ -3,6 +3,14 @@ import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { activeTag, insertTag, suggestTags } from '../../lib/caption-tags';
 import type { UsedTag } from '../../lib/caption-tags';
 
+/**
+ * Whether the key belongs to an IME composition. WebKit, which the app runs on, sends the Enter
+ * that confirms a composition after `compositionend`, marked only by keyCode 229.
+ */
+function isComposing(event: KeyboardEvent): boolean {
+  return event.isComposing || event.keyCode === 229;
+}
+
 function TagList({
   id,
   tags,
@@ -123,7 +131,7 @@ export function TagTextarea({
         onBlur={() => setCaret(null)}
         onKeyDown={(event) => {
           const key = keys[event.key];
-          if (open && key !== undefined && !event.shiftKey && !event.nativeEvent.isComposing) {
+          if (open && key !== undefined && !event.shiftKey && !isComposing(event.nativeEvent)) {
             event.preventDefault();
             event.stopPropagation();
             key();

@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
 import { openComposerWithPickedPhotos } from '../../test/composer-kit';
@@ -62,6 +62,17 @@ describe('caption tag suggestions', () => {
     expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
     await app.user.keyboard('{Enter}');
     expect(caption).toHaveValue('#hel\n');
+  });
+
+  it('leaves the Enter that ends a WebKit IME composition to the IME', async () => {
+    const app = await appWithEarlierCaption('#ねこ写真');
+    const caption = captionBox();
+    await app.user.type(caption, '#ねこ');
+    expect(screen.getByRole('listbox')).toBeInTheDocument();
+
+    // WebKit sends the confirming Enter after compositionend, flagged only by keyCode 229.
+    fireEvent.keyDown(caption, { key: 'Enter', keyCode: 229 });
+    expect(caption).toHaveValue('#ねこ');
   });
 
   it('counts a queued post and the draft it came from once', async () => {

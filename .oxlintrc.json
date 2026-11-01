@@ -161,10 +161,13 @@
       // A combobox on a multi-line textarea, following the WAI-ARIA pattern: no native element
       // offers suggestions inside a textarea, so the roles are written out, and the keyboard is
       // handled on the textarea through aria-activedescendant rather than on each option.
+      // keyCode is deprecated, but it is the only mark WebKit puts on the Enter that confirms an
+      // IME composition.
       "files": ["src/features/composer/tag-textarea.tsx"],
       "rules": {
         "jsx-a11y/prefer-tag-over-role": "off",
-        "jsx-a11y/click-events-have-key-events": "off"
+        "jsx-a11y/click-events-have-key-events": "off",
+        "typescript/no-deprecated": "off"
       }
     },
     {
