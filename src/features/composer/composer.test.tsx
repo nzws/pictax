@@ -1,34 +1,16 @@
-import { setTimeout as sleep } from 'node:timers/promises';
-
 import { screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import type { Backend } from '../../api/backend';
 import { BackendError } from '../../api/backend-error';
-import type { PhotoId } from '../../bindings/PhotoId';
 import { DEFAULT_RECIPE } from '../../lib/recipe';
+import {
+  afterAutosave,
+  draftCover,
+  gateDraftSaves,
+  openComposerWithPickedPhotos,
+} from '../../test/composer-kit';
 import { renderApp } from '../../test/render-app';
-import type { RenderedApp } from '../../test/render-app';
-
-async function openComposerWithPickedPhotos({ user }: RenderedApp): Promise<void> {
-  const grid = screen.getByLabelText('すべての写真の写真');
-  await user.click(within(grid).getByRole('button', { name: /^DSC01001\./u }));
-  await user.keyboard('{Shift>}{ArrowRight}{/Shift}p');
-  await within(grid).findByRole('button', { name: /^DSC01002\.\w+、採用/u });
-  await user.click(screen.getByRole('button', { name: '採用写真で下書きを作成' }));
-  await screen.findByRole('textbox', { name: 'キャプション' });
-}
-
-/** Runs `gate` before every `update_draft`, which can hold the save or fail it. */
-function gateDraftSaves(backend: Backend, gate: () => Promise<void>): void {
-  const original = backend.invoke.bind(backend);
-  vi.spyOn(backend, 'invoke').mockImplementation(async (command, ...args) => {
-    if (command === 'update_draft') {
-      await gate();
-    }
-    return original(command, ...args);
-  });
-}
 
 /** A gate that fails the first `count` saves with a disk error. */
 function failFirst(count: number): () => Promise<void> {
@@ -42,23 +24,9 @@ function failFirst(count: number): () => Promise<void> {
   };
 }
 
-/** Longer than the composer's autosave pause, so a typed change has been sent. */
-async function afterAutosave(): Promise<void> {
-  await sleep(700);
-}
-
 async function queuedCaption(backend: Backend): Promise<string | undefined> {
   const [job] = await backend.invoke('list_jobs');
   return job?.caption;
-}
-
-async function draftCover(backend: Backend): Promise<PhotoId> {
-  const [draft] = await backend.invoke('list_drafts');
-  const cover = draft?.photoIds[0];
-  if (cover === undefined) {
-    throw new Error('the draft has no photos');
-  }
-  return cover;
 }
 
 function counter(label: string): string {
@@ -179,30 +147,6 @@ describe('composer', () => {
     expect(screen.getByRole('button', { name: '投稿キューへ' })).toBeDisabled();
     const [draft] = await app.backend.invoke('list_drafts');
     expect(draft?.title).toBe(before?.title);
-  });
-
-  it('edits a photo cropped to the post aspect and returns to the draft', async () => {
-    const app = await renderApp();
-    await openComposerWithPickedPhotos(app);
-    const coverPhoto = await draftCover(app.backend);
-
-    await app.user.click(screen.getByRole('button', { name: '1枚目を編集' }));
-
-    const editor = await screen.findByRole('complementary', { name: '編集' });
-    await waitFor(() => {
-      expect(within(editor).getByRole('button', { name: '4:5（縦長）' })).toHaveAttribute(
-        'aria-pressed',
-        'true',
-      );
-    });
-    await waitFor(async () => {
-      await expect(
-        app.backend.invoke('get_recipe', { photoId: coverPhoto }),
-      ).resolves.toMatchObject({ aspect: { kind: 'fixed', aspect: 'portrait' } });
-    });
-
-    await app.user.click(screen.getByRole('button', { name: /^戻る/u }));
-    await screen.findByRole('textbox', { name: 'キャプション' });
   });
 
   it('previews the post under the connected Instagram account', async () => {

@@ -6,8 +6,9 @@ import { useApp } from '../../app/store';
 import type { ReturnRoute } from '../../app/store';
 import { useBackendQuery } from '../../app/use-backend-query';
 import type { Aspect } from '../../bindings/Aspect';
+import type { EditRecipe } from '../../bindings/EditRecipe';
 import type { PhotoId } from '../../bindings/PhotoId';
-import { withAspect } from '../../lib/geometry';
+import { FULL_CROP, withAspect } from '../../lib/geometry';
 import type { Size } from '../../lib/geometry';
 import { Button } from '../../ui/button';
 import { usePreviewPath } from '../compare/use-preview-path';
@@ -15,6 +16,17 @@ import { EditPanel } from './edit-panel';
 import { PreviewStage } from './preview-stage';
 import { useAutoStraighten } from './use-auto-straighten';
 import { useRecipeEditor } from './use-recipe-editor';
+
+/** Still framed as shot: the original ratio and no crop. */
+function uncropped({ aspect, crop }: EditRecipe): boolean {
+  return (
+    aspect.kind === 'original' &&
+    crop.x === FULL_CROP.x &&
+    crop.y === FULL_CROP.y &&
+    crop.width === FULL_CROP.width &&
+    crop.height === FULL_CROP.height
+  );
+}
 
 /** Non-destructive editor: canvas preview on the left, controls on the right. */
 export function EditorView({
@@ -43,8 +55,9 @@ export function EditorView({
   const source: Size = { width: summary?.width ?? 3, height: summary?.height ?? 2 };
   const { history } = editor;
 
-  // Opened from a post, a photo still at its original framing starts cropped to the post's
-  // aspect, so the crop handles show what the post will show. Once per visit, and undoable.
+  // Opened from a post, an uncropped photo starts cropped to the post's aspect, so the crop
+  // handles show what the post will show. Once per visit, only after the recipe loaded, and
+  // undoable.
   const framed = useRef(false);
   const loaded = editor.saveState !== 'loading';
   const width = summary?.width ?? null;
@@ -56,7 +69,7 @@ export function EditorView({
     framed.current = true;
     if (postAspect !== null) {
       editor.apply((present) =>
-        present.aspect.kind === 'original'
+        uncropped(present)
           ? withAspect(present, { kind: 'fixed', aspect: postAspect }, { width, height })
           : present,
       );

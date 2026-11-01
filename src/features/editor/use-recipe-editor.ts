@@ -48,8 +48,9 @@ export function useRecipeEditor(photoId: PhotoId): RecipeEditor {
   useEffect(() => {
     let cancelled = false;
     const load = async (): Promise<void> => {
-      const recipe = (await attempt(backend.invoke('get_recipe', { photoId }))) ?? DEFAULT_RECIPE;
-      if (!cancelled) {
+      const recipe = await attempt(backend.invoke('get_recipe', { photoId }));
+      // Without the stored recipe there is nothing safe to save over: stay loading.
+      if (!cancelled && recipe !== undefined) {
         saver.current = new LatestSaver({
           initial: recipe,
           write: async (next) =>

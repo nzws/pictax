@@ -64,10 +64,27 @@ function TitleField({
   );
 }
 
-/** Opens a draft photo in the editor, framed for the post, with Escape returning here. */
-function useOpenEditor(draftId: DraftId): (photoId: PhotoId, aspect: Aspect) => void {
+/**
+ * Opens a draft photo in the editor, framed for the post, with Escape returning here. The draft
+ * is saved and the store refreshed first, since the composer rebuilds from the store on return.
+ */
+function useOpenEditor(
+  draftId: DraftId,
+  flush: () => Promise<boolean>,
+): (photoId: PhotoId, aspect: Aspect) => Promise<void> {
+  const backend = useBackend();
   const navigate = useApp((state) => state.navigate);
-  return (photoId, aspect) => {
+  const setLists = useApp((state) => state.setLists);
+  return async (photoId, aspect) => {
+    if (!(await flush())) {
+      toast.error('下書きの保存に失敗したため、編集を開けませんでした');
+      return;
+    }
+    const drafts = await attempt(backend.invoke('list_drafts'));
+    if (drafts === undefined) {
+      return;
+    }
+    setLists({ drafts });
     navigate({
       kind: 'editor',
       photoId,
@@ -83,7 +100,7 @@ function Composer({ draft }: { draft: Draft }): React.JSX.Element {
   const setQueueOpen = useApp((state) => state.setQueueOpen);
   const job = useApp((state) => state.jobs.find((candidate) => candidate.id === draft.activeJobId));
   const writer = useDraftWriter(draft.id);
-  const openEditor = useOpenEditor(draft.id);
+  const openEditor = useOpenEditor(draft.id, writer.flush);
   const [title, setTitle] = useState(draft.title);
   const [caption, setCaption] = useState(draft.caption);
   const [items, setItems] = useState<readonly PhotoId[]>(draft.photoIds);
@@ -163,7 +180,7 @@ function Composer({ draft }: { draft: Draft }): React.JSX.Element {
               ids={items}
               photos={photos}
               onReorder={saveItems}
-              onEdit={(photoId) => openEditor(photoId, aspect)}
+              onEdit={(photoId) => void openEditor(photoId, aspect)}
               onRemove={(id) => saveItems(items.filter((other) => other !== id))}
             />
           </div>

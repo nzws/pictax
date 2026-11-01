@@ -182,8 +182,9 @@
       }
     },
     {
-      // Tests run in Node, so reading repository files (fixtures, contracts) is legitimate.
-      "files": ["**/*.test.ts", "**/*.test.tsx"],
+      // Tests and their shared helpers in src/test run in Node, so Node builtins (fixtures,
+      // contracts, timers) are legitimate.
+      "files": ["**/*.test.ts", "**/*.test.tsx", "src/test/**/*.ts", "src/test/**/*.tsx"],
       "rules": {
         "import/no-nodejs-modules": "off"
       }
