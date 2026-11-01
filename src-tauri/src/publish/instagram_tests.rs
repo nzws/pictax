@@ -9,6 +9,7 @@ const TOKEN: &str = "IGAAT-secret-token";
 
 fn token() -> InstagramToken {
     InstagramToken {
+        sign_in: SignIn::UnifiedLogin,
         access_token: Secret::new(TOKEN.into()),
         user_id: "1784".into(),
         username: Some("me".into()),

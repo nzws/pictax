@@ -16,7 +16,7 @@ use super::publisher::{
     ApiError, ApiErrorKind, ContainerStatus, ImageRole, PublishError, PublishResult, Publisher,
     Quota,
 };
-use super::secrets::{InstagramToken, Secret};
+use super::secrets::{InstagramToken, Secret, SignIn};
 use super::{BoxFuture, ContainerId, MediaId};
 use crate::error::{AppError, AppResult};
 use crate::settings::InstagramSettings;
@@ -455,6 +455,7 @@ pub async fn exchange_code(
         )
     })?;
     Ok(InstagramToken {
+        sign_in: SignIn::UnifiedLogin,
         access_token: token.access_token,
         user_id: account.id,
         username: account.username,

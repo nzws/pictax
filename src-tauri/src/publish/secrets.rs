@@ -98,10 +98,22 @@ impl SecretStore for Keychain {
     }
 }
 
+/// How a stored sign-in was made. Records from before Unified login carry no marker and
+/// read as `InstagramLogin`; their tokens do not work on `graph.facebook.com`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SignIn {
+    #[default]
+    InstagramLogin,
+    UnifiedLogin,
+}
+
 /// The access token Unified login issued and the Instagram account the sign-in shared.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InstagramToken {
+    #[serde(default)]
+    pub sign_in: SignIn,
     pub access_token: Secret,
     /// The professional account id used in Graph API paths (`<IG_ID>`).
     pub user_id: String,
@@ -118,17 +130,18 @@ impl InstagramToken {
     }
 }
 
+/// The stored sign-in, or `None` when there is none or it predates Unified login and has to
+/// be made again.
 pub fn load_token(store: &dyn SecretStore) -> AppResult<Option<InstagramToken>> {
-    store
-        .get(Slot::InstagramToken)?
-        .map(|stored| {
-            serde_json::from_str(stored.expose()).map_err(|err| {
-                AppError::Publish(format!(
-                    "stored Instagram sign-in is unreadable ({err}); reconnect Instagram"
-                ))
-            })
-        })
-        .transpose()
+    let Some(stored) = store.get(Slot::InstagramToken)? else {
+        return Ok(None);
+    };
+    let token: InstagramToken = serde_json::from_str(stored.expose()).map_err(|err| {
+        AppError::Publish(format!(
+            "stored Instagram sign-in is unreadable ({err}); reconnect Instagram"
+        ))
+    })?;
+    Ok((token.sign_in == SignIn::UnifiedLogin).then_some(token))
 }
 
 pub fn save_token(store: &dyn SecretStore, token: &InstagramToken) -> AppResult<()> {
@@ -176,6 +189,7 @@ mod tests {
     #[test]
     fn debug_output_never_shows_the_token() {
         let token = InstagramToken {
+            sign_in: SignIn::UnifiedLogin,
             access_token: Secret::new("IGQVJ-very-secret".into()),
             user_id: "1784".into(),
             username: Some("me".into()),
@@ -189,6 +203,7 @@ mod tests {
         let store = MemoryStore::default();
         assert_eq!(load_token(&store).unwrap(), None);
         let token = InstagramToken {
+            sign_in: SignIn::UnifiedLogin,
             access_token: Secret::new("t".into()),
             user_id: "1784".into(),
             username: None,
@@ -206,11 +221,24 @@ mod tests {
         store
             .set(
                 Slot::InstagramToken,
-                r#"{"accessToken":"t","userId":"1784","username":null}"#,
+                r#"{"signIn":"unifiedLogin","accessToken":"t","userId":"1784","username":null}"#,
             )
             .unwrap();
         let token = load_token(&store).unwrap().unwrap();
         assert_eq!(token.expires_at, None);
         assert!(!token.expired(datetime!(2100-01-01 00:00 UTC)));
+    }
+
+    #[test]
+    fn an_instagram_login_token_from_before_unified_login_is_not_a_sign_in() {
+        let store = MemoryStore::default();
+        store
+            .set(
+                Slot::InstagramToken,
+                r#"{"accessToken":"IGAAT-old","userId":"1784","username":"me",
+                    "issuedAt":"2026-10-20T00:00:00Z","expiresAt":"2100-01-01T00:00:00Z"}"#,
+            )
+            .unwrap();
+        assert_eq!(load_token(&store).unwrap(), None);
     }
 }
