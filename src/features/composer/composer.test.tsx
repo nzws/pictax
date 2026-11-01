@@ -38,7 +38,7 @@ describe('composer', () => {
     const app = await renderApp();
     await openComposerWithPickedPhotos(app);
     await app.user.type(
-      screen.getByRole('textbox', { name: 'キャプション' }),
+      screen.getByRole('combobox', { name: 'キャプション' }),
       '朝の港 #helsinki @friend',
     );
     expect(counter('文字')).toBe('文字21/ 2,200');
@@ -50,7 +50,7 @@ describe('composer', () => {
   it('blocks queueing while the caption breaks an Instagram limit', async () => {
     const app = await renderApp();
     await openComposerWithPickedPhotos(app);
-    const caption = screen.getByRole('textbox', { name: 'キャプション' });
+    const caption = screen.getByRole('combobox', { name: 'キャプション' });
     await app.user.click(caption);
     await app.user.paste(Array.from({ length: 31 }, (_, i) => `#tag${i}`).join(' '));
 
@@ -70,14 +70,14 @@ describe('composer', () => {
     await openComposerWithPickedPhotos(app);
     await app.user.click(screen.getByRole('button', { name: '投稿キューへ' }));
     await screen.findByRole('button', { name: /^投稿キューを表示/u }, { timeout: 3000 });
-    expect(screen.getByRole('textbox', { name: 'キャプション' })).toBeDisabled();
+    expect(screen.getByRole('combobox', { name: 'キャプション' })).toBeDisabled();
 
     const queue = screen.getByRole('region', { name: '投稿キュー' });
     await app.user.click(within(queue).getByRole('button', { name: '取り消す' }));
 
     const enqueue = await screen.findByRole('button', { name: '投稿キューへ' }, { timeout: 3000 });
     expect(enqueue).toBeEnabled();
-    expect(screen.getByRole('textbox', { name: 'キャプション' })).toBeEnabled();
+    expect(screen.getByRole('combobox', { name: 'キャプション' })).toBeEnabled();
   });
 
   it('shows the picked photos in order with the first as the cover', async () => {
@@ -97,7 +97,7 @@ describe('composer', () => {
     gateDraftSaves(app.backend, async () => {
       await held.promise;
     });
-    await app.user.type(screen.getByRole('textbox', { name: 'キャプション' }), '朝の港');
+    await app.user.type(screen.getByRole('combobox', { name: 'キャプション' }), '朝の港');
     await afterAutosave();
 
     await app.user.click(screen.getByRole('button', { name: '投稿キューへ' }));
@@ -112,7 +112,7 @@ describe('composer', () => {
     const app = await renderApp();
     await openComposerWithPickedPhotos(app);
     gateDraftSaves(app.backend, failFirst(1));
-    await app.user.type(screen.getByRole('textbox', { name: 'キャプション' }), '朝の港');
+    await app.user.type(screen.getByRole('combobox', { name: 'キャプション' }), '朝の港');
     await afterAutosave();
     await screen.findByText(/ディスクに書き込めませんでした/u);
 
@@ -127,7 +127,7 @@ describe('composer', () => {
     const app = await renderApp();
     await openComposerWithPickedPhotos(app);
     gateDraftSaves(app.backend, failFirst(Number.POSITIVE_INFINITY));
-    await app.user.type(screen.getByRole('textbox', { name: 'キャプション' }), '朝の港');
+    await app.user.type(screen.getByRole('combobox', { name: 'キャプション' }), '朝の港');
 
     await app.user.click(screen.getByRole('button', { name: '投稿キューへ' }));
 

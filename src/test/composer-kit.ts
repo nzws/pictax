@@ -14,7 +14,7 @@ export async function openComposerWithPickedPhotos({ user }: RenderedApp): Promi
   await user.keyboard('{Shift>}{ArrowRight}{/Shift}p');
   await within(grid).findByRole('button', { name: /^DSC01002\.\w+、採用/u });
   await user.click(screen.getByRole('button', { name: '採用写真で下書きを作成' }));
-  await screen.findByRole('textbox', { name: 'キャプション' });
+  await screen.findByRole('combobox', { name: 'キャプション' });
 }
 
 /** Runs `gate` before every `update_draft`, which can hold the save or fail it. */

@@ -56,7 +56,7 @@ test('folder to published carousel on the mock publisher', async ({ page }) => {
   await expect(order.getByRole('listitem').first()).not.toHaveText(firstName);
 
   await page
-    .getByRole('textbox', { name: 'キャプション' })
+    .getByRole('combobox', { name: 'キャプション' })
     .fill('ヘルシンキの朝。 #helsinki #finland');
   await expect(page.getByText('ハッシュタグ').locator('..')).toContainText('2');
   const placeInput = page.getByRole('combobox', { name: '場所' });

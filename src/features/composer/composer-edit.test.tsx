@@ -55,7 +55,7 @@ describe('editing a draft photo', () => {
     });
 
     await app.user.click(screen.getByRole('button', { name: /^戻る/u }));
-    await screen.findByRole('textbox', { name: 'キャプション' });
+    await screen.findByRole('combobox', { name: 'キャプション' });
   });
 
   it('keeps a crop made at the original ratio', async () => {
@@ -93,7 +93,7 @@ describe('editing a draft photo', () => {
     gateDraftSaves(app.backend, async () => {
       await held.promise;
     });
-    await app.user.type(screen.getByRole('textbox', { name: 'キャプション' }), '朝の港');
+    await app.user.type(screen.getByRole('combobox', { name: 'キャプション' }), '朝の港');
 
     await editFirstPhoto(app);
     expect(screen.queryByRole('complementary', { name: '編集' })).toBeNull();
@@ -101,7 +101,7 @@ describe('editing a draft photo', () => {
 
     await screen.findByRole('complementary', { name: '編集' });
     await app.user.click(screen.getByRole('button', { name: /^戻る/u }));
-    const caption = await screen.findByRole('textbox', { name: 'キャプション' });
+    const caption = await screen.findByRole('combobox', { name: 'キャプション' });
     expect(caption).toHaveValue('朝の港');
   });
 });

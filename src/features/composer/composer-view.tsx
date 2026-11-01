@@ -221,6 +221,7 @@ function Composer({ draft }: { draft: Draft }): React.JSX.Element {
             />
           </div>
           <CaptionField
+            draftId={draft.id}
             caption={caption}
             onChange={(next) => {
               setCaption(next);
