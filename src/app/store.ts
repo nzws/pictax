@@ -37,6 +37,7 @@ export type ReturnRoute = Exclude<Route, { kind: 'editor' }>;
 export type Scope =
   | { kind: 'all' }
   | { kind: 'picked' }
+  | { kind: 'unhandled' }
   | { kind: 'root'; rootId: RootId }
   | { kind: 'day'; day: string }
   | { kind: 'group'; groupId: GroupId };
@@ -48,6 +49,9 @@ export function scopeFilter(scope: Scope): PhotoFilter {
     }
     case 'picked': {
       return { status: 'picked' };
+    }
+    case 'unhandled': {
+      return { unhandled: true };
     }
     case 'root': {
       return { rootId: scope.rootId };
@@ -110,6 +114,7 @@ function liveScopeKeys(lists: Lists): Set<string> {
   return new Set([
     scopeKey({ kind: 'all' }),
     scopeKey({ kind: 'picked' }),
+    scopeKey({ kind: 'unhandled' }),
     ...lists.roots.map((root) => scopeKey({ kind: 'root', rootId: root.id })),
     ...lists.days.map((day) => scopeKey({ kind: 'day', day: day.day })),
     ...lists.groups.map((group) => scopeKey({ kind: 'group', groupId: group.id })),

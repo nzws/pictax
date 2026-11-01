@@ -42,6 +42,7 @@ export interface Commands {
   split_group: (args: { groupId: GroupId; atPhotoId: PhotoId }) => GroupId;
   move_photos: (args: { photoIds: PhotoId[]; target: GroupId | null }) => GroupId;
   rename_group: (args: { groupId: GroupId; name: string }) => null;
+  set_group_hidden: (args: { groupId: GroupId; hidden: boolean }) => null;
   get_recipe: (args: { photoId: PhotoId }) => EditRecipe;
   save_recipe: (args: { photoId: PhotoId; recipe: EditRecipe }) => null;
   export_photo: (args: { photoId: PhotoId }) => string;

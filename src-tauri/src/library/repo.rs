@@ -411,12 +411,23 @@ pub fn list_photos(
            AND (?2 IS NULL OR p.group_id = ?2)
            AND (?3 IS NULL OR substr(p.shot_at, 1, 10) = ?3)
            AND (?4 IS NULL OR p.status = ?4)
+           AND (?5 IS NOT 1 OR (p.hidden = 0
+             AND p.id NOT IN ({posted})
+             AND (p.group_id IS NULL OR NOT EXISTS (
+               SELECT 1 FROM photo h WHERE h.group_id = p.group_id AND h.id IN ({posted})))))
          ORDER BY CASE WHEN ?2 IS NULL THEN 0 ELSE p.group_order END,
-           p.shot_at IS NULL, p.shot_at, p.source_path"
+           p.shot_at IS NULL, p.shot_at, p.source_path",
+        posted = groups::POSTED_PHOTO_IDS,
     ))?;
     let photos = stmt
         .query_map(
-            params![filter.root_id, filter.group_id, filter.day, filter.status],
+            params![
+                filter.root_id,
+                filter.group_id,
+                filter.day,
+                filter.status,
+                filter.unhandled
+            ],
             |row| summary_from_row(row, thumbs_dir),
         )?
         .collect::<Result<_, _>>()?;

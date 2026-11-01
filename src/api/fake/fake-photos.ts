@@ -117,6 +117,7 @@ export class FakePhotos {
         rating: 0,
         groupId: null,
         recipe: null,
+        hidden: false,
       });
     }
     for (const group of library.groups) {
@@ -215,6 +216,7 @@ export class FakePhotos {
   listPhotos(filter: PhotoFilter): PhotoSummary[] {
     return [...this.#store.photos.values()]
       .filter((photo) => matches(photo, filter))
+      .filter((photo) => filter.unhandled !== true || this.#store.unhandled(photo))
       .toSorted(byShotTime)
       .map((photo) => summary(photo));
   }

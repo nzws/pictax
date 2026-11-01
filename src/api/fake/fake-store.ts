@@ -16,6 +16,8 @@ export interface PhotoRecord extends FakePhoto {
   rating: number;
   groupId: GroupId | null;
   recipe: EditRecipe | null;
+  /** Hidden from the unhandled list with its group. */
+  hidden: boolean;
 }
 
 export interface GroupRecord {
@@ -52,6 +54,8 @@ export class FakeStore {
   readonly groups = new Map<GroupId, GroupRecord>();
   readonly #listeners = new Set<(event: AppEvent) => void>();
   #nextGroup = 1;
+  /** Photos in a job that was not cancelled; the publishing module supplies it. */
+  postedPhotoIds: () => ReadonlySet<PhotoId> = () => new Set();
 
   subscribe(handler: (event: AppEvent) => void): () => void {
     this.#listeners.add(handler);
@@ -102,6 +106,21 @@ export class FakeStore {
 
   group(id: GroupId): GroupRecord {
     return this.groups.get(id) ?? fail('notFound', `グループ ${id} はありません`);
+  }
+
+  /** Whether a group went into a job that was not cancelled. */
+  posted(group: GroupRecord): boolean {
+    const posted = this.postedPhotoIds();
+    return group.photoIds.some((id) => posted.has(id));
+  }
+
+  /** Still to deal with: not hidden, and neither it nor its group went into a live job. */
+  unhandled(photo: PhotoRecord): boolean {
+    if (photo.hidden || this.postedPhotoIds().has(photo.id)) {
+      return false;
+    }
+    const group = photo.groupId === null ? undefined : this.groups.get(photo.groupId);
+    return group === undefined || !this.posted(group);
   }
 
   /** Imported photos of a group in shooting order. */

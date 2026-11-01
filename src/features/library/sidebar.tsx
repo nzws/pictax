@@ -164,6 +164,9 @@ export function Sidebar(): React.JSX.Element {
   const navigate = useApp((state) => state.navigate);
   const total = days.reduce((sum, day) => sum + day.photoCount, 0);
   const picked = groups.reduce((sum, group) => sum + group.pickedCount, 0);
+  const unhandled = groups
+    .filter((group) => !group.hidden && !group.posted)
+    .reduce((sum, group) => sum + group.photoCount, 0);
   const is = (candidate: Scope): boolean => sameScope(scope, candidate);
 
   return (
@@ -185,6 +188,14 @@ export function Sidebar(): React.JSX.Element {
           detail={formatCount(picked)}
           current={is({ kind: 'picked' })}
           onClick={() => setScope({ kind: 'picked' })}
+        />
+        <Item
+          icon="eye"
+          label="未対応"
+          title="非表示にしたグループと投稿キューに入れたグループを除いた写真"
+          detail={formatCount(unhandled)}
+          current={is({ kind: 'unhandled' })}
+          onClick={() => setScope({ kind: 'unhandled' })}
         />
       </Section>
       <Section

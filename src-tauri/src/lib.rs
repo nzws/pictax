@@ -82,6 +82,7 @@ pub fn run() -> Result<(), tauri::Error> {
             grouping::commands::split_group,
             grouping::commands::move_photos,
             grouping::commands::rename_group,
+            grouping::commands::set_group_hidden,
             edit::commands::get_recipe,
             edit::commands::save_recipe,
             edit::commands::export_photo,

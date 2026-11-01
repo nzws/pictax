@@ -54,6 +54,9 @@ export class FakePublishing {
     },
   ) {
     this.#store = store;
+    const live = (job: JobSummary): PhotoId[] =>
+      job.state === 'cancelled' ? [] : (this.#snapshots.get(job.id)?.photoIds ?? []);
+    store.postedPhotoIds = () => new Set([...this.#jobs.values()].flatMap((job) => live(job)));
     this.#stepMs = options.stepMs;
     this.#publisher = options.publisher;
     this.#render = options.render;

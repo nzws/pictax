@@ -28,6 +28,8 @@ export class FakeGroups {
       pickedCount: photos.filter((photo) => photo.status === 'picked').length,
       coverPhotoId: first.id,
       recommendedPhotoId: recommended.id,
+      hidden: photos.every((photo) => photo.hidden),
+      posted: this.#store.posted(group),
     };
   }
 
@@ -107,6 +109,17 @@ export class FakeGroups {
     }
     this.#changed(ids);
     return destination.id;
+  }
+
+  setHidden(id: GroupId, hidden: boolean): null {
+    for (const photoId of this.#store.group(id).photoIds) {
+      const photo = this.#store.photos.get(photoId);
+      if (photo !== undefined) {
+        photo.hidden = hidden;
+      }
+    }
+    this.#store.emit({ type: 'groupsChanged' });
+    return null;
   }
 
   rename(id: GroupId, name: string): null {

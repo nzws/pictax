@@ -7,4 +7,12 @@ export type GroupSummary = { id: GroupId, name: string, kind: GroupKind, day: st
 /**
  * Highest automatic score in the group; advisory only.
  */
-recommendedPhotoId: PhotoId | null, };
+recommendedPhotoId: PhotoId | null, 
+/**
+ * Every photo is hidden from the unhandled list.
+ */
+hidden: boolean, 
+/**
+ * A photo of the group went into a publish job that was not cancelled.
+ */
+posted: boolean, };

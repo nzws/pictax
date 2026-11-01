@@ -54,6 +54,18 @@ pub async fn move_photos(
     Ok(target)
 }
 
+/// Hides the group from the unhandled list, or shows it there again.
+#[tauri::command]
+pub async fn set_group_hidden(
+    state: State<'_, AppState>,
+    group_id: GroupId,
+    hidden: bool,
+) -> AppResult<()> {
+    store::set_group_hidden(&state.db.lock(), group_id, hidden)?;
+    state.events.emit(AppEvent::GroupsChanged);
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn rename_group(
     state: State<'_, AppState>,

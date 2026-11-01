@@ -169,6 +169,7 @@ export function createFakeBackend(options: FakeBackendOptions = {}): Backend {
     split_group: ({ groupId, atPhotoId }) => groups.split(groupId, atPhotoId),
     move_photos: ({ photoIds, target }) => groups.move(photoIds, target),
     rename_group: ({ groupId, name }) => groups.rename(groupId, name),
+    set_group_hidden: ({ groupId, hidden }) => groups.setHidden(groupId, hidden),
     get_recipe: ({ photoId }) => photos.getRecipe(photoId),
     save_recipe: ({ photoId, recipe }) => photos.saveRecipe(photoId, recipe),
     export_photo: ({ photoId }) => {

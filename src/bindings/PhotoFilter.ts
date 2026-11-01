@@ -7,4 +7,9 @@ export type PhotoFilter = { rootId?: RootId, groupId?: GroupId,
 /**
  * `YYYY-MM-DD` in the camera's local time.
  */
-day?: string, status?: PickStatus, };
+day?: string, status?: PickStatus, 
+/**
+ * Only photos still to deal with: not hidden, and not in a group (or, ungrouped, not
+ * itself) that went into a publish job other than a cancelled one.
+ */
+unhandled?: boolean, };

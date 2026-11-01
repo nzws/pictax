@@ -33,6 +33,10 @@ pub struct GroupSummary {
     pub cover_photo_id: Option<PhotoId>,
     /// Highest automatic score in the group; advisory only.
     pub recommended_photo_id: Option<PhotoId>,
+    /// Every photo is hidden from the unhandled list.
+    pub hidden: bool,
+    /// A photo of the group went into a publish job that was not cancelled.
+    pub posted: bool,
 }
 
 const GROUP_NAME_MAX_CHARS: usize = 200;

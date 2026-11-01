@@ -100,6 +100,10 @@ pub struct PhotoFilter {
     pub day: Option<String>,
     #[ts(optional)]
     pub status: Option<PickStatus>,
+    /// Only photos still to deal with: not hidden, and not in a group (or, ungrouped, not
+    /// itself) that went into a publish job other than a cancelled one.
+    #[ts(optional)]
+    pub unhandled: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, TS)]

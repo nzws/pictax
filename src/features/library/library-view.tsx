@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
-import { useBackend } from '../../app/backend-context';
+import { attempt, useBackend } from '../../app/backend-context';
 import { SHORTCUTS } from '../../app/shortcuts';
 import { scopeFilter, scopeKey, useApp } from '../../app/store';
 import type { Scope } from '../../app/store';
@@ -49,6 +49,9 @@ function scopeTitle(
     case 'picked': {
       return '採用した写真';
     }
+    case 'unhandled': {
+      return '未対応';
+    }
     case 'day': {
       return formatDay(scope.day);
     }
@@ -69,7 +72,11 @@ function usePhotos(scope: Scope): { photos: PhotoSummary[]; loading: boolean } {
   const query = useBackendQuery(
     `photos:${JSON.stringify(scope)}`,
     () => backend.invoke('list_photos', { filter: scopeFilter(scope) }),
-    ['photosChanged', 'groupsChanged'],
+    // A queued or cancelled job changes what is left to deal with.
+    (event) =>
+      event.type === 'photosChanged' ||
+      event.type === 'groupsChanged' ||
+      (scope.kind === 'unhandled' && event.type === 'jobChanged'),
   );
   return { photos: query.data ?? NO_PHOTOS, loading: query.status === 'loading' };
 }
@@ -93,6 +100,29 @@ function useSections(scope: Scope): {
     [groups],
   );
   return { sections, recommended };
+}
+
+/** Hides a group from the unhandled list, or shows a hidden one there again. */
+function HideGroupButton({ group }: { group: GroupSummary | undefined }): React.JSX.Element | null {
+  const backend = useBackend();
+  if (group === undefined) {
+    return null;
+  }
+  const label = group.hidden ? 'このグループを再表示' : 'このグループを非表示';
+  return (
+    <Button
+      size="sm"
+      tone="quiet"
+      icon={group.hidden ? 'eyeOff' : 'eye'}
+      aria-label={label}
+      title={group.hidden ? '未対応の一覧に再表示' : '未対応の一覧から非表示'}
+      onClick={() => {
+        void attempt(
+          backend.invoke('set_group_hidden', { groupId: group.id, hidden: !group.hidden }),
+        );
+      }}
+    />
+  );
 }
 
 /** Sidebar, the sectioned photo grid and the inspector. */
@@ -223,14 +253,17 @@ export function LibraryView(): React.JSX.Element {
               onLayout={setLayout}
               renderHeaderActions={(groupId) =>
                 groupId === null ? null : (
-                  <Button
-                    size="sm"
-                    tone="quiet"
-                    icon="compare"
-                    aria-label="このグループを比較"
-                    title="このグループを比較"
-                    onClick={() => navigate({ kind: 'compare', groupId, photoId: null })}
-                  />
+                  <>
+                    <HideGroupButton group={groups.find((group) => group.id === groupId)} />
+                    <Button
+                      size="sm"
+                      tone="quiet"
+                      icon="compare"
+                      aria-label="このグループを比較"
+                      title="このグループを比較"
+                      onClick={() => navigate({ kind: 'compare', groupId, photoId: null })}
+                    />
+                  </>
                 )
               }
             />

@@ -118,8 +118,14 @@ pub fn prune_empty(conn: &Connection) -> AppResult<usize> {
 
 /// Groups ordered by day, then by their first shot. Cover is the first picked photo, or
 /// the first photo; the recommendation is the sharpest ready photo.
+/// Photos in the snapshot of any publish job but a cancelled one: queued, published, failed
+/// or awaiting review alike, since each already has the user's attention in the queue.
+pub const POSTED_PHOTO_IDS: &str = "SELECT json_extract(item.value, '$.photoId')
+     FROM publish_job j, json_each(j.snapshot_json, '$.items') item
+     WHERE j.state != 'cancelled'";
+
 pub fn list_groups(conn: &Connection) -> AppResult<Vec<GroupSummary>> {
-    let mut stmt = conn.prepare(
+    let mut stmt = conn.prepare(&format!(
         "SELECT g.id, g.name, g.kind, g.day,
            COUNT(p.id) AS photo_count,
            COALESCE(SUM(p.status = 'picked'), 0) AS picked_count,
@@ -128,11 +134,14 @@ pub fn list_groups(conn: &Connection) -> AppResult<Vec<GroupSummary>> {
            (SELECT r.id FROM photo r
              WHERE r.group_id = g.id AND r.import_state = 'ready' AND r.sharpness IS NOT NULL
              ORDER BY r.sharpness DESC, r.group_order, r.id LIMIT 1) AS recommended,
-           MIN(p.shot_at) AS first_shot
+           MIN(p.shot_at) AS first_shot,
+           COUNT(p.id) > 0 AND SUM(p.hidden) = COUNT(p.id) AS hidden,
+           EXISTS (SELECT 1 FROM photo h
+             WHERE h.group_id = g.id AND h.id IN ({POSTED_PHOTO_IDS})) AS posted
          FROM photo_group g LEFT JOIN photo p ON p.group_id = g.id
          GROUP BY g.id
-         ORDER BY g.day IS NULL, g.day, first_shot IS NULL, first_shot, g.id",
-    )?;
+         ORDER BY g.day IS NULL, g.day, first_shot IS NULL, first_shot, g.id"
+    ))?;
     let groups = stmt
         .query_map([], |row| {
             Ok(GroupSummary {
@@ -144,6 +153,8 @@ pub fn list_groups(conn: &Connection) -> AppResult<Vec<GroupSummary>> {
                 picked_count: row.get("picked_count")?,
                 cover_photo_id: row.get("cover")?,
                 recommended_photo_id: row.get("recommended")?,
+                hidden: row.get("hidden")?,
+                posted: row.get("posted")?,
             })
         })?
         .collect::<Result<_, _>>()?;
@@ -264,6 +275,26 @@ pub fn move_photos(
     prune_empty(&tx)?;
     tx.commit()?;
     Ok(target)
+}
+
+/// Hides every photo of the group from the unhandled list, or shows them again.
+pub fn set_group_hidden(conn: &Connection, group_id: GroupId, hidden: bool) -> AppResult<()> {
+    if conn
+        .query_row(
+            "SELECT 1 FROM photo_group WHERE id = ?1",
+            [group_id],
+            |_| Ok(()),
+        )
+        .optional()?
+        .is_none()
+    {
+        return Err(AppError::NotFound(format!("group {group_id}")));
+    }
+    conn.execute(
+        "UPDATE photo SET hidden = ?2 WHERE group_id = ?1",
+        params![group_id, hidden],
+    )?;
+    Ok(())
 }
 
 /// `name` must already be validated.
@@ -411,6 +442,43 @@ mod tests {
 
         fn regroup(&self) {
             regroup(&mut self.db.lock(), &PARAMS).unwrap();
+        }
+
+        /// A publish job in `state` whose snapshot holds `photo`.
+        fn job(&self, photo: PhotoId, state: &str) {
+            let snapshot = serde_json::json!({
+                "title": "t", "caption": "", "aspect": "portrait",
+                "items": [{"photoId": photo, "sourcePath": "/lib/x", "recipe": {}}],
+            });
+            self.db
+                .lock()
+                .execute(
+                    "INSERT INTO publish_job (publisher, state, snapshot_json, progress_json,
+                       created_at, updated_at)
+                     VALUES ('mock', ?1, ?2, '{}', 'now', 'now')",
+                    params![state, snapshot.to_string()],
+                )
+                .unwrap();
+        }
+
+        fn unhandled(&self) -> Vec<PhotoId> {
+            let filter = crate::library::PhotoFilter {
+                unhandled: Some(true),
+                ..Default::default()
+            };
+            crate::library::repo::list_photos(
+                &self.db.lock(),
+                std::path::Path::new("/thumbs"),
+                &filter,
+            )
+            .unwrap()
+            .into_iter()
+            .map(|photo| photo.id)
+            .collect()
+        }
+
+        fn group(&self, id: GroupId) -> GroupSummary {
+            self.groups().into_iter().find(|g| g.id == id).unwrap()
         }
 
         fn groups(&self) -> Vec<GroupSummary> {
@@ -671,5 +739,48 @@ mod tests {
         assert_eq!(group.picked_count, 1);
         assert_eq!(group.cover_photo_id, Some(a2));
         assert_eq!(group.recommended_photo_id, Some(a3));
+    }
+
+    #[test]
+    fn a_group_is_done_once_hidden_or_posted_from() {
+        let f = Fixture::new();
+        let [a1, a2, a3, b1, b2, b3] = two_scenes(&f);
+        f.regroup();
+        let (a, b) = (f.group_of(a1).unwrap(), f.group_of(b1).unwrap());
+        assert_eq!(f.unhandled(), vec![a1, a2, a3, b1, b2, b3]);
+
+        set_group_hidden(&f.db.lock(), a, true).unwrap();
+        f.job(b2, "published");
+        f.job(a1, "cancelled");
+
+        assert!(f.group(a).hidden && !f.group(a).posted);
+        assert!(!f.group(b).hidden && f.group(b).posted);
+        assert_eq!(f.unhandled(), Vec::<PhotoId>::new());
+
+        set_group_hidden(&f.db.lock(), a, false).unwrap();
+        assert!(!f.group(a).hidden);
+        assert_eq!(f.unhandled(), vec![a1, a2, a3]);
+    }
+
+    #[test]
+    fn hiding_survives_regrouping() {
+        let f = Fixture::new();
+        let [a1, ..] = two_scenes(&f);
+        f.regroup();
+        let group = f.group_of(a1).unwrap();
+        set_group_hidden(&f.db.lock(), group, true).unwrap();
+
+        f.regroup();
+
+        assert!(f.group(f.group_of(a1).unwrap()).hidden);
+    }
+
+    #[test]
+    fn hiding_an_unknown_group_is_rejected() {
+        let f = Fixture::new();
+        assert!(matches!(
+            set_group_hidden(&f.db.lock(), GroupId(999), true),
+            Err(AppError::NotFound(_))
+        ));
     }
 }
