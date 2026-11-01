@@ -122,7 +122,7 @@ Mac filesystem (read-only imports)
 ### 現時点の前提
 
 - Instagramは**公開クリエイターアカウント**に切り替え済み。
-- 原則 **Instagram API with Instagram Login** を第一候補とする（Facebookページ連携を前提にしない）。必要な機能・権限の差分があればFacebook Login方式とも比較し、選定理由を記録。
+- 原則 **Instagram API with Instagram Login** を第一候補とする（Facebookページ連携を前提にしない）。※2026-11 時点で新しい Meta アプリは Instagram Login を選べず、Unified login を使う（`docs/instagram-api.md` 2 章）。必要な機能・権限の差分があればFacebook Login方式とも比較し、選定理由を記録。
 - Instagram Login方式の権限例は `instagram_business_basic`, `instagram_business_content_publish`。Facebook Login方式の権限体系とは混同しない。
 - 開発モードのテスター/ロール要件、認証フロー、長期トークン更新、公開審査の要否は現在のMeta仕様で実機確認する。
 

@@ -40,5 +40,5 @@ lefthook で、pre-commit に format と lint、pre-push に `pnpm check` を設
 
 - `docs/instagram_photo_workflow_spec.md`：製品仕様
 - `docs/architecture.md`：設計と主な判断
-- `docs/instagram-api.md`：Instagram API with Instagram Login について確認した事実と制限
+- `docs/instagram-api.md`：Instagram API（Unified login）について確認した事実と制限
 - `AGENTS.md`：コーディングエージェント向けの規約

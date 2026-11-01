@@ -1,8 +1,8 @@
-# Instagram API with Instagram Login: カルーセル投稿調査メモ
+# Instagram API（Unified login）: カルーセル投稿調査メモ
 
 ## 1. 確認日・参照元
 
-- 確認日: **2026-10-20**（WebFetch で Meta 公式ドキュメントを取得して確認）
+- 確認日: **2026-10-20**（WebFetch で Meta 公式ドキュメントを取得して確認）。認証まわり（2〜3 章）は **2026-11-01** に実機で確認し直した。
 - 参照 URL（本文では `[S1]` のような番号で出典を示す）
   - [S1] Content Publishing: https://developers.facebook.com/docs/instagram-platform/content-publishing/
   - [S2] IG User Media (`POST /<IG_ID>/media`): https://developers.facebook.com/docs/instagram-platform/instagram-graph-api/reference/ig-user/media
@@ -17,88 +17,99 @@
   - [S11] Error Codes: https://developers.facebook.com/documentation/instagram-platform/instagram-graph-api/reference/error-codes.md
   - [S12] Changelog: https://developers.facebook.com/documentation/instagram-platform/changelog.md
   - [S13] IG Media reference: https://developers.facebook.com/documentation/instagram-platform/reference/instagram-media.md
-- 注意: reference ページの多くは Facebook Login（`graph.facebook.com`、`instagram_basic` / `instagram_content_publish`）向けのサンプルを載せている。Instagram Login の場合は host と scope を読み替える必要がある [S2][S3][S5]。
+  - [S14] Postiz #2350（新しいアプリでは Unified login が強制される）: https://github.com/gitroomhq/postiz-app/issues/2350
+  - [S15] OpenPost #495 / OpenReply #104（`config_id` と SYSTEM_USER token）: https://github.com/getopenpost/openpost/issues/495, https://github.com/diwenne/openreply/issues/104
+  - [S16] maheshatisfy/instagram_login（`/me/assigned_instagram_accounts` によるアカウント特定）: https://github.com/maheshatisfy/instagram_login/blob/main/instagram_api.py
+- 注意: 4 章以降の投稿 API は、Instagram Login 向けの記述（`graph.instagram.com`）をもとに調べた。Unified login では host を `graph.facebook.com` に読み替える。reference ページの多くは、もともと `graph.facebook.com` 向けのサンプルを載せている [S2][S3][S5]。
 
 ## 2. 方式選定
 
-| 項目                                      | Instagram Login (Business Login for Instagram)                            | Facebook Login for Business                                                  |
-| ----------------------------------------- | ------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| Facebook Page                             | **不要** [S8]                                                             | 必須（IG professional account を Page に接続する） [S8]                      |
-| Host                                      | `graph.instagram.com` [S8][S10]                                           | `graph.facebook.com` [S8]                                                    |
-| Token                                     | Instagram User access token [S1]                                          | Facebook User access token                                                   |
-| 公開用 scope                              | `instagram_business_basic`, `instagram_business_content_publish` [S1][S6] | `instagram_basic`, `instagram_content_publish`, `pages_read_engagement` [S2] |
-| Resumable upload (`rupload.facebook.com`) | 非対応（URL 指定のみ） [S1]                                               | 対応 [S1]                                                                    |
+**Unified login（API setup with Unified login）を採用する。** 2026-11-01 に作成した新しい Meta アプリでは、App Dashboard に「Instagram ログインによる API 設定は、新しいアプリでは利用できません。代わりに、アプリは統合ログインを使用した API 設定を使用します」と表示され、Instagram Login（`instagram.com/oauth/authorize`）は選べなかった。他のプロジェクトも同じ状況を報告している [S14][S15]。
 
-- **Instagram Login を採用する。** 理由は、Page の作成や連携が不要で、単一ユーザーの desktop app には最も手順が少ないため [S8]。対象は Instagram professional account（Business / Creator）に限られる [S8][S10]。
-- **API version**: 現行の最新は **`v26.0`**。[S2] に「The lastest API version is: v26.0」とあり、[S1] と [S10] のサンプルも `v26.0` を使っている。Base URL は `https://graph.instagram.com/v26.0/` とする。
-  - Changelog [S12] には v26.0 のリリース日が記載されていない（**未確認**）。
+| 項目                   | Unified login（採用）                                         | 旧 Instagram Login（新しいアプリでは使えない）        |
+| ---------------------- | ------------------------------------------------------------- | ----------------------------------------------------- |
+| Login dialog           | `https://www.facebook.com/v26.0/dialog/oauth` + `config_id`   | `https://www.instagram.com/oauth/authorize` + `scope` |
+| `client_id`            | Meta アプリの App ID（Facebook App ID）                       | Instagram App ID                                      |
+| Host                   | `graph.facebook.com`                                          | `graph.instagram.com`                                 |
+| Token                  | business system user token（`SYSTEM_USER`）。**無期限**       | Instagram User token。60 日で、refresh が必要         |
+| ログインするアカウント | Instagram アカウントで可。Facebook アカウントは不要           | Instagram アカウント                                  |
+| Facebook Page          | 不要                                                          | 不要                                                  |
+| 前提                   | アプリにビジネスポートフォリオを紐付ける。IG はプロアカウント | IG はプロアカウント                                   |
+
+- 以下で「**実機確認**」と書いた項目は、2026-11-01 に pictax の開発用アプリで実際に API を呼び出して確かめた結果。アプリは Business type で、Instagram テスターを登録済み、App Review は受けていない。
+- 開発者（アプリを作る人）は、Facebook アカウントで Meta for Developers に登録する必要がある。投稿する Instagram アカウントを、その Facebook アカウントとリンクする必要はない。
+- **API version**: `v26.0` を使う。
 
 ## 3. 認証
 
-### 3.1 Authorize [S6]
+### 3.1 Meta アプリの設定（実機確認）
+
+1. Business type のアプリを作成し、ユースケースに Instagram API を追加する。
+2. 「API setup with Unified login」でビジネスポートフォリオを紐付ける。未設定だと "Business portfolio selection is mandatory" と表示され、先に進めない。
+3. 同じ画面でリダイレクト URL を登録し、表示される **設定 ID**（`config_id`）を控える。既定の設定には、`instagram_basic` と `instagram_content_publish` のほかに `ads_management` なども含まれる。
+4. 「アプリの役割 → 役割」で、投稿用アカウントを **Instagram テスター** に追加する。追加したら、`https://www.instagram.com/accounts/manage_access/` の「テスターへの招待」で承認する。「テストユーザー」画面は架空の Facebook アカウントを作る場所なので、ここではない。
+5. 「アプリの設定 → 詳細設定 → ネイティブアプリまたはデスクトップアプリですか？」を **いいえ** にする。「はい」のままだと、code の交換が `"The request is invalid because the app is configured as a desktop app"`（code 1）で拒否される。pictax は app secret をアプリに埋め込まず、各自の keychain に置く。そのため、secret を使って交換しても問題ない。
+
+### 3.2 Authorize（実機確認）
 
 ```
-GET https://www.instagram.com/oauth/authorize
-  ?client_id=<INSTAGRAM_APP_ID>
+GET https://www.facebook.com/v26.0/dialog/oauth
+  ?client_id=<APP_ID>
+  &config_id=<CONFIG_ID>
   &redirect_uri=<REDIRECT_URI>
   &response_type=code
-  &scope=instagram_business_basic,instagram_business_content_publish
-  &state=<CSRF_TOKEN>            (任意)
-  &force_reauth=true             (任意, 2025-06 追加)
-  &enable_fb_login=false         (任意, default true, 2026-02-06 changelog [S12])
+  &override_default_response_type=true
+  &state=<CSRF_TOKEN>
 ```
 
-- `client_id` は **Instagram App ID** を指定する（Facebook App ID とは別の値）[S6]。
-- `scope` はカンマ区切り、または URL エンコードした空白区切りで指定する [S6]。
-- 旧 scope 名（`business_basic` など）は 2025-01-27 に deprecated になった [S6][S12]。
-- 認可 code の有効期限は **1 時間で、使えるのは 1 回だけ** [S6]。
-- redirect URI の末尾に付く `#_` は code の一部ではないため、取り除く [S6]。
-- redirect URI に HTTPS が必須か、loopback（`http://localhost`）を使えるかは **未確認**。[S9] には記載がなかった。desktop app では実機で検証する必要がある。
+- `scope` は送らない。権限と token の種類は、`config_id` の設定で決まる [S15]。
+- dialog には、Facebook と Instagram のどちらのアカウントでもログインできる。中継 URL の state に `login_options: ["FB","IG"]` と `require_professional: true` が含まれていた。
+- 途中で `business.facebook.com/business/loginpage/igoidc/callback/...` を経由する。ここに付く `code` は Meta 内部のものなので使わない。
+- 最終的な redirect 先は `<REDIRECT_URI>?code=...&state=...#_=_` となる。`#_=_` は fragment なので、code には含まれない。
+- redirect 先のページは存在しなくてよい。pictax は、アドレスバーの URL をユーザーに貼り付けてもらって code を取り出す。
+- 登録したのは HTTPS の URL。`http://localhost` が通るかは **未確認**。
 
-### 3.2 Code → short-lived token [S6]
-
-```
-POST https://api.instagram.com/oauth/access_token
-  form: client_id, client_secret, grant_type=authorization_code, redirect_uri, code
-```
-
-- short-lived token は **1 時間** で失効する [S7][S10]。
-
-### 3.3 Short-lived → long-lived [S6][S7]
+### 3.3 Code → access token（実機確認）
 
 ```
-GET https://graph.instagram.com/access_token
-  ?grant_type=ig_exchange_token&client_secret=<APP_SECRET>&access_token=<SHORT_TOKEN>
-→ { access_token, token_type, expires_in: 5184000 }
+GET https://graph.facebook.com/v26.0/oauth/access_token
+  ?client_id=<APP_ID>&client_secret=<APP_SECRET>&redirect_uri=<REDIRECT_URI>&code=<CODE>
+→ { "access_token": "...", "token_type": "bearer" }
 ```
 
-- long-lived token は **60 日** 有効（`expires_in` = 5184000 秒）[S6][S7]。
+- `expires_in` は返らない。`debug_token` で確認した内容は次のとおり。
+  - `type: SYSTEM_USER`、`expires_at: 0`（無期限）
+  - scopes: `instagram_basic`、`instagram_content_publish`、`instagram_manage_comments`、`instagram_manage_messages`、`ads_management`、`ads_read`、`public_profile`
+- 無期限なので、long-lived token への交換も refresh もしない。他の実装は `fb_exchange_token` で long-lived 化しているが [S16]、system user token には不要。
+- この token を `graph.instagram.com` に送ると、`"Invalid OAuth access token - Cannot parse access token"`（code 190）になる。
 
-### 3.4 Refresh [S6]
+### 3.4 投稿先アカウントの特定（実機確認）
 
-```
-GET https://graph.instagram.com/refresh_access_token
-  ?grant_type=ig_refresh_token&access_token=<LONG_TOKEN>
-```
+この token は Instagram アカウントのものではなく、business system user のもの。
 
-- refresh できる条件:
-  - token の発行から **24 時間以上** 経過している
-  - token が失効していない
-  - ユーザーが `instagram_business_basic` を付与している
-- 60 日以内に refresh しないと token は失効し、それ以降は refresh できない [S6]。
-- refresh 後の有効期限も 60 日と思われるが、[S6] からは明示的な文言を確認できなかった（**未確認**）。
+| 呼び出し                                                     | 結果                                                                    |
+| ------------------------------------------------------------ | ----------------------------------------------------------------------- |
+| `GET /me?fields=id,name`                                     | `{}`                                                                    |
+| `GET /me/accounts`                                           | `{"data":[]}`（Page がないため）                                        |
+| `GET /me?fields=instagram_business_account`                  | code 100 "nonexisting field"                                            |
+| `GET /me/businesses`                                         | code 100 "Missing Permission"                                           |
+| **`GET /me/assigned_instagram_accounts?fields=id,username`** | **`{"data":[{"id":"1784…","username":"…"}]}`**                          |
+| `GET /me?fields=client_business_id`                          | ビジネス ID が返る                                                      |
+| `GET /<BUSINESS_ID>/owned_instagram_assets` など             | code 10 "Requires business_management permission"                       |
+| `GET /<IG_ID>?fields=id,username`                            | 成功                                                                    |
+| `GET /<IG_ID>/content_publishing_limit`                      | `{"quota_usage":0,"config":{"quota_total":100,"quota_duration":86400}}` |
+
+- pictax は、`/me/assigned_instagram_accounts` が返した先頭のアカウントを投稿先にする。結果が空なら、ログイン時にアカウントを選び損ねたとみなしてエラーにする。
 
 ### 3.5 Dev mode / App Review
 
-- Meta app は **Business type** で作成し、Instagram product の「API setup with Instagram login」を追加する [S9][S10]。
-- Instagram account を app role（Instagram tester）として追加し、その account で login する。App Dashboard からも token を発行でき、この token は 60 日有効 [S9][S10]。
-- **Standard Access**（default）は「app に role を持つ人だけが使う app」向け。自分の professional account だけを扱うなら Standard Access で足りる [S8]。
-- **Advanced Access** は App Review と Business Verification が必要で、他人の account を扱う場合に必要になる [S8]。
-- したがって、自分の account だけなら App Review は不要と判断できる。ただし [S9] には「App Review is required before your app can access live data」とも書かれており、dev mode のまま自分の account へ publish できることを明示した記述は見つからなかった（**未確認**）。実機で確認すること。
+- アプリは未公開で App Review も受けていないが、Instagram テスターのアカウントでは 3.2〜3.4 がすべて通った。
+- 単一画像の投稿は 2026-11-01 に pictax から成功した（`media` → status polling → `media_publish` → permalink 取得）。カルーセル（`is_carousel_item` と `media_type=CAROUSEL`）はまだ実機で試していない（**未確認**）。
+- 統合ログインの token で IG id に GET すると code 100 / subcode 33 になった、という報告がある [S15]。こちらの v26.0 では再現しなかった。
 
-## 4. 投稿フロー（すべて `https://graph.instagram.com/v26.0`、`access_token` 必須）
+## 4. 投稿フロー（すべて `https://graph.facebook.com/v26.0`、`access_token` 必須）
 
-0. **IG user id を取得**: `GET /me?fields=user_id,username` [S10]
+0. **IG user id を取得**: `GET /me/assigned_instagram_accounts?fields=id,username`（3.4）
 1. **カルーセルの子 container を作成**（画像ごとに 1 回）[S1][S2]
 
    ```
@@ -157,6 +168,7 @@ GET https://graph.instagram.com/refresh_access_token
 | API 呼び出し数       | Business Use Case rate limit: 24 時間あたり `4800 × impressions` 回                      | [S8]          |
 
 - **投稿数上限の不一致**:
+  - 実機の `content_publishing_limit` は `quota_total: 100`、`quota_duration: 86400` だった（2026-11-01）。
   - [S1] の Rate limit 節は **100** posts / 24h。
   - [S1] の carousel 節、[S3]、[S4] の例（`quota_total: 50`）は **50**。
   - 実装では固定値を持たず、`GET /<IG_ID>/content_publishing_limit?fields=quota_usage,config` の `config.quota_total` を正とする [S4]。
@@ -189,25 +201,23 @@ GET https://graph.instagram.com/refresh_access_token
 | `collaborators`   | —                             | 対応（≤3）             | [S2]          |
 | `is_ai_generated` | 非対応                        | 対応                   | [S1][S2][S12] |
 
-- `location_id` は Facebook Page の ID（location data を持つもの）を指定する [S2]。Instagram Login で Page を検索する手段があるかは **未確認**。
+- `location_id` は Facebook Page の ID（location data を持つもの）を指定する [S2]。Unified login で Page を検索する手段があるかは **未確認**。
 - `user_tags` が子要素に付かなかった場合、`media_publish` の response に `config_issue=USER_TAGGING_FAILURE` が返る [S3]。
 
 ## 8. 実装メモ（Rust `InstagramPublisher`）
 
 ### Endpoint 一覧
 
-| 用途           | Method        | URL                                                                                            |
-| -------------- | ------------- | ---------------------------------------------------------------------------------------------- |
-| Authorize      | GET (browser) | `https://www.instagram.com/oauth/authorize`                                                    |
-| Code 交換      | POST          | `https://api.instagram.com/oauth/access_token`                                                 |
-| Long-lived 化  | GET           | `https://graph.instagram.com/access_token`                                                     |
-| Refresh        | GET           | `https://graph.instagram.com/refresh_access_token`                                             |
-| 自 account     | GET           | `https://graph.instagram.com/v26.0/me?fields=user_id,username`                                 |
-| Container 作成 | POST          | `https://graph.instagram.com/v26.0/<IG_ID>/media`                                              |
-| Status         | GET           | `https://graph.instagram.com/v26.0/<CONTAINER_ID>?fields=status_code,status`                   |
-| Publish        | POST          | `https://graph.instagram.com/v26.0/<IG_ID>/media_publish`                                      |
-| Quota          | GET           | `https://graph.instagram.com/v26.0/<IG_ID>/content_publishing_limit?fields=quota_usage,config` |
-| Permalink      | GET           | `https://graph.instagram.com/v26.0/<MEDIA_ID>?fields=permalink,timestamp`                      |
+| 用途           | Method        | URL                                                                                           |
+| -------------- | ------------- | --------------------------------------------------------------------------------------------- |
+| Authorize      | GET (browser) | `https://www.facebook.com/v26.0/dialog/oauth`                                                 |
+| Code 交換      | GET           | `https://graph.facebook.com/v26.0/oauth/access_token`                                         |
+| 投稿先 account | GET           | `https://graph.facebook.com/v26.0/me/assigned_instagram_accounts?fields=id,username`          |
+| Container 作成 | POST          | `https://graph.facebook.com/v26.0/<IG_ID>/media`                                              |
+| Status         | GET           | `https://graph.facebook.com/v26.0/<CONTAINER_ID>?fields=status_code,status`                   |
+| Publish        | POST          | `https://graph.facebook.com/v26.0/<IG_ID>/media_publish`                                      |
+| Quota          | GET           | `https://graph.facebook.com/v26.0/<IG_ID>/content_publishing_limit?fields=quota_usage,config` |
+| Permalink      | GET           | `https://graph.facebook.com/v26.0/<MEDIA_ID>?fields=permalink`                                |
 
 ### 実装上の推奨
 
@@ -216,11 +226,11 @@ GET https://graph.instagram.com/refresh_access_token
   - 件数: 2〜10 件
   - Caption: 2200 文字、hashtag 30、@ 20
   - 全画像の aspect ratio は揃えておくのが望ましい。1 枚目の比率で crop されるため [S1]。
-- **画像 hosting**: Instagram Login では upload API がなく、`image_url` に公開 URL を渡すしかない [S1]。desktop app では、一時的な公開 hosting（署名付き URL など）を用意する必要がある。
+- **画像 hosting**: upload API はなく、`image_url` に公開 URL を渡すしかない [S1]。pictax は R2 の公開バケットに置き、投稿後に削除する。
 - **Token 管理**:
-  - long-lived token を OS keychain に保存し、`expires_at` も記録する。
-  - 起動時に残り日数を確認し、発行から 24 時間以上経過していれば refresh する（例: 残り 7 日を切った時点や、毎回起動時）。
-  - `client_secret` を使う処理は「server-side のみで行うこと」とされている [S7]。desktop app に secret を埋め込む形は推奨されない点に留意する（単一ユーザーの個人用途なら許容範囲かを判断する）。
+  - token と投稿先の IG id を OS keychain に保存する。system user token は無期限なので refresh しない。
+  - `expires_in` が返った場合に限り、`expires_at` を記録し、期限が切れたら再接続を求める。
+  - `client_secret` を使う処理は「server-side のみで行うこと」とされている [S7]。pictax は secret をアプリに埋め込まず、各自が自分の Meta アプリの secret を keychain に入れる。このためアプリ設定の「デスクトップアプリ」は「いいえ」にする（3.1）。
 - **投稿前の quota 確認**: `content_publishing_limit` を呼び、`quota_usage >= config.quota_total` なら投稿を中止する。
 
 ### Error 処理 [S11]

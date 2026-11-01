@@ -45,7 +45,7 @@ The modules are organised by domain, and each holds pure logic plus a thin `comm
 - **Publishing is never retried blindly.** The state moves to `Publishing` and is persisted before `media_publish` is called. After a crash or timeout, recovery checks the container status. If the container is not `PUBLISHED`, the job goes to `NeedsReview` for a human to resolve.
 - **Publishing needs approval.** Jobs stop at `AwaitingApproval`. Only `approve_publish`, triggered from a confirmation dialog showing the caption, item count and cover, starts publishing.
 - **Secrets live in the macOS keychain.** That covers the Instagram client secret, the access token and the R2 secret key, all stored through the `keyring` crate. Settings JSON holds identifiers only.
-- **No official SDK for Instagram Login.** The Instagram client is hand-written on `reqwest` against `graph.instagram.com`. Meta's Business SDKs target `graph.facebook.com` and do not ship for Rust. R2 staging uses the official `aws-sdk-s3`.
+- **No official SDK for Instagram.** The Instagram client is hand-written on `reqwest` against `graph.facebook.com`, signing in through Unified login (Facebook Login for Business with a `config_id`), because new Meta apps can no longer use Instagram Login. Its business system user token never expires, so nothing refreshes it. Meta's Business SDKs do not ship for Rust. R2 staging uses the official `aws-sdk-s3`.
 
 ## Data
 
