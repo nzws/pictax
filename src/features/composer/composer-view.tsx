@@ -64,12 +64,26 @@ function TitleField({
   );
 }
 
+/** Opens a draft photo in the editor, framed for the post, with Escape returning here. */
+function useOpenEditor(draftId: DraftId): (photoId: PhotoId, aspect: Aspect) => void {
+  const navigate = useApp((state) => state.navigate);
+  return (photoId, aspect) => {
+    navigate({
+      kind: 'editor',
+      photoId,
+      back: { kind: 'composer', draftId },
+      postAspect: aspect,
+    });
+  };
+}
+
 function Composer({ draft }: { draft: Draft }): React.JSX.Element {
   const backend = useBackend();
   const navigate = useApp((state) => state.navigate);
   const setQueueOpen = useApp((state) => state.setQueueOpen);
   const job = useApp((state) => state.jobs.find((candidate) => candidate.id === draft.activeJobId));
   const writer = useDraftWriter(draft.id);
+  const openEditor = useOpenEditor(draft.id);
   const [title, setTitle] = useState(draft.title);
   const [caption, setCaption] = useState(draft.caption);
   const [items, setItems] = useState<readonly PhotoId[]>(draft.photoIds);
@@ -149,6 +163,7 @@ function Composer({ draft }: { draft: Draft }): React.JSX.Element {
               ids={items}
               photos={photos}
               onReorder={saveItems}
+              onEdit={(photoId) => openEditor(photoId, aspect)}
               onRemove={(id) => saveItems(items.filter((other) => other !== id))}
             />
           </div>

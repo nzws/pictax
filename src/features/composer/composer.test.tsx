@@ -181,6 +181,30 @@ describe('composer', () => {
     expect(draft?.title).toBe(before?.title);
   });
 
+  it('edits a photo cropped to the post aspect and returns to the draft', async () => {
+    const app = await renderApp();
+    await openComposerWithPickedPhotos(app);
+    const coverPhoto = await draftCover(app.backend);
+
+    await app.user.click(screen.getByRole('button', { name: '1枚目を編集' }));
+
+    const editor = await screen.findByRole('complementary', { name: '編集' });
+    await waitFor(() => {
+      expect(within(editor).getByRole('button', { name: '4:5（縦長）' })).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      );
+    });
+    await waitFor(async () => {
+      await expect(
+        app.backend.invoke('get_recipe', { photoId: coverPhoto }),
+      ).resolves.toMatchObject({ aspect: { kind: 'fixed', aspect: 'portrait' } });
+    });
+
+    await app.user.click(screen.getByRole('button', { name: /^戻る/u }));
+    await screen.findByRole('textbox', { name: 'キャプション' });
+  });
+
   it('previews the post under the connected Instagram account', async () => {
     const app = await renderApp();
     await openComposerWithPickedPhotos(app);

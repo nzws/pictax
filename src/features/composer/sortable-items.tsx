@@ -26,6 +26,7 @@ interface SortableItemsProps {
   ids: readonly PhotoId[];
   photos: ReadonlyMap<PhotoId, PhotoSummary>;
   onReorder: (ids: PhotoId[]) => void;
+  onEdit: (id: PhotoId) => void;
   onRemove: (id: PhotoId) => void;
 }
 
@@ -37,11 +38,13 @@ function Row({
   id,
   index,
   photo,
+  onEdit,
   onRemove,
 }: {
   id: PhotoId;
   index: number;
   photo: PhotoSummary | undefined;
+  onEdit: () => void;
   onRemove: () => void;
 }): React.JSX.Element {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
@@ -91,6 +94,15 @@ function Row({
       </div>
       <button
         type="button"
+        aria-label={`${index + 1}枚目を編集`}
+        title="編集"
+        onClick={onEdit}
+        className="text-ink-3 hover:text-ink grid size-6 shrink-0 place-items-center rounded opacity-0 transition-opacity duration-100 group-hover/item:opacity-100 hover:bg-white/8 focus-visible:opacity-100"
+      >
+        <Icon name="sliders" size={13} />
+      </button>
+      <button
+        type="button"
         aria-label={`${index + 1}枚目を下書きから外す`}
         onClick={onRemove}
         className="text-ink-3 hover:text-ink grid size-6 shrink-0 place-items-center rounded opacity-0 transition-opacity duration-100 group-hover/item:opacity-100 hover:bg-white/8 focus-visible:opacity-100"
@@ -106,6 +118,7 @@ export function SortableItems({
   ids,
   photos,
   onReorder,
+  onEdit,
   onRemove,
 }: SortableItemsProps): React.JSX.Element {
   const sensors = useSensors(
@@ -147,6 +160,7 @@ export function SortableItems({
               id={id}
               index={index}
               photo={photos.get(id)}
+              onEdit={() => onEdit(id)}
               onRemove={() => onRemove(id)}
             />
           ))}

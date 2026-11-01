@@ -2,6 +2,7 @@ import { createContext, use } from 'react';
 import { createStore, useStore } from 'zustand';
 import type { StoreApi } from 'zustand';
 
+import type { Aspect } from '../bindings/Aspect';
 import type { DaySummary } from '../bindings/DaySummary';
 import type { Draft } from '../bindings/Draft';
 import type { DraftId } from '../bindings/DraftId';
@@ -21,7 +22,13 @@ import { unreachable } from '../lib/unreachable';
 export type Route =
   | { kind: 'library' }
   | { kind: 'compare'; groupId: GroupId; photoId: PhotoId | null }
-  | { kind: 'editor'; photoId: PhotoId; back: ReturnRoute }
+  | {
+      kind: 'editor';
+      photoId: PhotoId;
+      back: ReturnRoute;
+      /** Opened for a post: an uncropped photo starts cropped to the post's aspect. */
+      postAspect?: Aspect;
+    }
   | { kind: 'composer'; draftId: DraftId };
 
 export type ReturnRoute = Exclude<Route, { kind: 'editor' }>;

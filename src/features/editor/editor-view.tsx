@@ -1,11 +1,13 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { useBackend } from '../../app/backend-context';
 import { SHORTCUTS, shortcutHint, useShortcuts } from '../../app/shortcuts';
 import { useApp } from '../../app/store';
 import type { ReturnRoute } from '../../app/store';
 import { useBackendQuery } from '../../app/use-backend-query';
+import type { Aspect } from '../../bindings/Aspect';
 import type { PhotoId } from '../../bindings/PhotoId';
+import { withAspect } from '../../lib/geometry';
 import type { Size } from '../../lib/geometry';
 import { Button } from '../../ui/button';
 import { usePreviewPath } from '../compare/use-preview-path';
@@ -18,9 +20,11 @@ import { useRecipeEditor } from './use-recipe-editor';
 export function EditorView({
   photoId,
   back,
+  postAspect,
 }: {
   photoId: PhotoId;
   back: ReturnRoute;
+  postAspect: Aspect | null;
 }): React.JSX.Element {
   const backend = useBackend();
   const navigate = useApp((state) => state.navigate);
@@ -38,6 +42,26 @@ export function EditorView({
   const [straightening, setStraightening] = useState(false);
   const source: Size = { width: summary?.width ?? 3, height: summary?.height ?? 2 };
   const { history } = editor;
+
+  // Opened from a post, a photo still at its original framing starts cropped to the post's
+  // aspect, so the crop handles show what the post will show. Once per visit, and undoable.
+  const framed = useRef(false);
+  const loaded = editor.saveState !== 'loading';
+  const width = summary?.width ?? null;
+  const height = summary?.height ?? null;
+  useEffect(() => {
+    if (!loaded || width === null || height === null || framed.current) {
+      return;
+    }
+    framed.current = true;
+    if (postAspect !== null) {
+      editor.apply((present) =>
+        present.aspect.kind === 'original'
+          ? withAspect(present, { kind: 'fixed', aspect: postAspect }, { width, height })
+          : present,
+      );
+    }
+  }, [loaded, width, height, postAspect, editor]);
 
   useShortcuts('editor', {
     showOriginal: ({ down }) => setBefore(down),

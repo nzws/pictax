@@ -30,7 +30,14 @@ function CurrentView(): React.JSX.Element {
       return <CompareView key={route.groupId} groupId={route.groupId} photoId={route.photoId} />;
     }
     case 'editor': {
-      return <EditorView key={route.photoId} photoId={route.photoId} back={route.back} />;
+      return (
+        <EditorView
+          key={route.photoId}
+          photoId={route.photoId}
+          back={route.back}
+          postAspect={route.postAspect ?? null}
+        />
+      );
     }
     case 'composer': {
       return <ComposerView key={route.draftId} draftId={route.draftId} />;
