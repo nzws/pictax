@@ -35,8 +35,12 @@ test('dragging selected photos onto a sidebar group moves them all', async ({ pa
   await dragTo(page, second, target);
 
   await expect(page.getByText('2枚を移動しました')).toBeVisible();
-  await target.click();
   const moved = page.getByLabel(`${targetName}の写真`);
+  // The dnd-kit sensor swallows clicks for 50 ms after a drop, so retry the click until the list opens.
+  await expect(async () => {
+    await target.click();
+    await expect(moved).toBeVisible({ timeout: 500 });
+  }).toPass();
   await expect(moved.getByRole('button', { name: /^DSC01001\./u })).toBeVisible();
   await expect(moved.getByRole('button', { name: /^DSC01002\./u })).toBeVisible();
 });
