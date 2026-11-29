@@ -3,7 +3,7 @@ import { useApp } from '../../app/store';
 import type { Scope } from '../../app/store';
 import type { GroupId } from '../../bindings/GroupId';
 import type { GroupSummary } from '../../bindings/GroupSummary';
-import { unhandledGroupsOfDay } from '../../lib/archive';
+import { unhandledGroupsAmong } from '../../lib/archive';
 import { formatCount } from '../../lib/format';
 import { Button } from '../../ui/button';
 import { Segmented } from '../../ui/segmented';
@@ -43,11 +43,11 @@ export function HideGroupButton({
   );
 }
 
-/** Hides every group of the day that is still to deal with. */
-function HideDayButton({ day }: { day: string }): React.JSX.Element {
+/** Hides every group with photos in the day that is still to deal with. */
+function HideDayButton({ shown }: { shown: ReadonlySet<GroupId | null> }): React.JSX.Element {
   const groups = useApp((state) => state.groups);
   const actions = usePhotoActions();
-  const unhandled = unhandledGroupsOfDay(groups, day);
+  const unhandled = unhandledGroupsAmong(groups, shown);
   return (
     <Button
       size="sm"
@@ -68,6 +68,7 @@ export function LibraryHeader({
   title,
   count,
   scope,
+  shownGroups,
   scopeGroup,
   onRename,
   onCompare,
@@ -75,6 +76,8 @@ export function LibraryHeader({
   title: string;
   count: number;
   scope: Scope;
+  /** Groups of the photos in the list. */
+  shownGroups: ReadonlySet<GroupId | null>;
   scopeGroup: GroupSummary | undefined;
   onRename: (group: GroupSummary) => void;
   onCompare: (groupId: GroupId) => void;
@@ -87,7 +90,7 @@ export function LibraryHeader({
         <h1 className="truncate text-[14px] font-semibold tracking-[-0.01em]">{title}</h1>
         <span className="tabular text-2xs text-ink-3 shrink-0">{formatCount(count)}枚</span>
       </div>
-      {scope.kind === 'day' ? <HideDayButton day={scope.day} /> : null}
+      {scope.kind === 'day' ? <HideDayButton shown={shownGroups} /> : null}
       {scopeGroup === undefined ? null : (
         <>
           <Button size="sm" tone="quiet" icon="pencil" onClick={() => onRename(scopeGroup)}>

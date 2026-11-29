@@ -110,6 +110,7 @@ export function LibraryView(): React.JSX.Element {
   const [layout, setLayout] = useState<GridLayout | null>(null);
   const [renaming, setRenaming] = useState<GroupSummary | null>(null);
   const byId = useMemo(() => new Map(photos.map((photo) => [photo.id, photo])), [photos]);
+  const shownGroups = useMemo(() => new Set(photos.map((photo) => photo.groupId)), [photos]);
   const order = layout?.order ?? photos.map((photo) => photo.id);
   const targets = selectionTargets(selection, order);
   const title = scopeTitle(scope, groups, roots);
@@ -182,6 +183,7 @@ export function LibraryView(): React.JSX.Element {
             title={title}
             count={photos.length}
             scope={scope}
+            shownGroups={shownGroups}
             scopeGroup={scopeGroup}
             onRename={setRenaming}
             onCompare={(groupId) =>

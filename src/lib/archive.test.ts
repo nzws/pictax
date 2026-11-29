@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { DaySummary } from '../bindings/DaySummary';
 import type { GroupSummary } from '../bindings/GroupSummary';
-import { isArchived, partitionDays, unhandledGroupsOfDay } from './archive';
+import { isArchived, partitionDays, unhandledGroupsAmong } from './archive';
 import { groupId } from './ids';
 
 function group(
@@ -57,13 +57,18 @@ describe('partitionDays', () => {
   });
 });
 
-describe('unhandledGroupsOfDay', () => {
-  it('lists the day’s groups that are neither hidden nor posted', () => {
+describe('unhandledGroupsAmong', () => {
+  it('lists the shown groups that are neither hidden nor posted', () => {
     const groups = [
       group(1, '2026-03-14'),
       group(2, '2026-03-14', { hidden: true }),
       group(3, '2026-03-15'),
+      group(4, '2026-03-15'),
     ];
-    expect(unhandledGroupsOfDay(groups, '2026-03-14').map((entry) => entry.id)).toStrictEqual([1]);
+    const shown = new Set([groupId(1), groupId(2), groupId(3)]);
+    expect(unhandledGroupsAmong(groups, shown).map((entry) => entry.id)).toStrictEqual([
+      groupId(1),
+      groupId(3),
+    ]);
   });
 });

@@ -1,4 +1,5 @@
 import type { DaySummary } from '../bindings/DaySummary';
+import type { GroupId } from '../bindings/GroupId';
 import type { GroupSummary } from '../bindings/GroupSummary';
 
 /** A group needs no more attention once it is hidden or went into a post. */
@@ -25,6 +26,11 @@ export function partitionDays(
   return { active, archived };
 }
 
-export function unhandledGroupsOfDay(groups: readonly GroupSummary[], day: string): GroupSummary[] {
-  return groups.filter((group) => group.day === day && !isArchived(group));
+/** The groups among `shown` still to deal with; a day lists photos by capture date, and a moved
+ * photo can sit in a group dated another day. */
+export function unhandledGroupsAmong(
+  groups: readonly GroupSummary[],
+  shown: ReadonlySet<GroupId | null>,
+): GroupSummary[] {
+  return groups.filter((group) => shown.has(group.id) && !isArchived(group));
 }
