@@ -36,6 +36,8 @@ export interface ItemProps {
   marked?: boolean;
   onClick: (event: React.MouseEvent) => void;
   title?: string;
+  /** Set when the item accepts dropped photos. */
+  drop?: { setNodeRef: (element: HTMLElement | null) => void; isOver: boolean };
 }
 
 export function Item({
@@ -46,9 +48,10 @@ export function Item({
   marked = false,
   onClick,
   title,
+  drop,
 }: ItemProps): React.JSX.Element {
   return (
-    <li>
+    <li ref={drop?.setNodeRef}>
       <button
         type="button"
         aria-current={current ? 'true' : undefined}
@@ -59,6 +62,7 @@ export function Item({
           'flex h-7 w-full min-w-0 items-center gap-2 rounded-md px-2.5 text-left text-[12.5px] transition-colors duration-100',
           current ? 'bg-white/10 text-ink' : 'text-ink-2 hover:bg-white/5 hover:text-ink',
           marked && !current && 'bg-accent-soft text-ink',
+          drop?.isOver === true && 'bg-accent-soft text-ink ring-accent ring-1',
         )}
       >
         {icon === undefined ? null : <Icon name={icon} size={15} className="shrink-0 opacity-80" />}

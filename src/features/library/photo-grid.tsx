@@ -1,4 +1,5 @@
 import { useVirtualizer } from '@tanstack/react-virtual';
+import { clsx } from 'clsx';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import type { MouseEvent, ReactNode } from 'react';
 
@@ -12,13 +13,13 @@ import type { GridLayout, GridRow, SectionInfo } from '../../lib/grid-layout';
 import type { Selection } from '../../lib/selection';
 import { press, single } from '../../lib/selection';
 import { Cell } from './photo-cell';
+import { useGroupDrop } from './photo-drag';
+import { DRAG_DISTANCE } from './photo-drag-logic';
 import { anchorAt, useListRestore } from './use-list-restore';
 
 const GAP = 6;
 const HEADER_HEIGHT = 46;
 const PADDING = 16;
-/** How far the pointer moves before a press becomes a drag, in px. */
-export const DRAG_DISTANCE = 6;
 
 interface PhotoGridProps {
   label: string;
@@ -62,6 +63,43 @@ function Header({
       <div className="flex shrink-0 items-center gap-1">{actions}</div>
     </div>
   );
+}
+
+/** A group's header, which photos can be dropped on to move them into the group. */
+function DropHeader({
+  row,
+  groupId,
+  actions,
+}: {
+  row: Extract<GridRow, { kind: 'header' }>;
+  groupId: GroupId;
+  actions: ReactNode;
+}): React.JSX.Element {
+  const { setNodeRef, isOver } = useGroupDrop(groupId);
+  return (
+    <div
+      ref={setNodeRef}
+      className={clsx(
+        '-mx-2 h-full rounded-md px-2',
+        isOver && 'bg-accent-soft ring-accent ring-1',
+      )}
+    >
+      <Header row={row} actions={actions} />
+    </div>
+  );
+}
+
+function GroupHeader({
+  row,
+  actions,
+}: {
+  row: Extract<GridRow, { kind: 'header' }>;
+  actions: ReactNode;
+}): React.JSX.Element {
+  if (row.groupId === null) {
+    return <Header row={row} actions={actions} />;
+  }
+  return <DropHeader row={row} groupId={row.groupId} actions={actions} />;
 }
 
 /**
@@ -195,7 +233,7 @@ export function PhotoGrid({
               }}
             >
               {row.kind === 'header' ? (
-                <Header row={row} actions={renderHeaderActions?.(row.groupId)} />
+                <GroupHeader row={row} actions={renderHeaderActions?.(row.groupId)} />
               ) : (
                 <div className="flex" style={{ gap: GAP }}>
                   {row.ids.map((id) => {

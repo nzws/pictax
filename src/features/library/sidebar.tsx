@@ -10,6 +10,7 @@ import { folderName, formatCount, formatDay } from '../../lib/format';
 import { JOB_STATE } from '../../lib/job-state';
 import { Button } from '../../ui/button';
 import { addLibraryFolder } from './empty-library';
+import { useGroupDrop } from './photo-drag';
 import { Archive, Item, Section } from './sidebar-parts';
 import { usePhotoActions } from './use-photo-actions';
 
@@ -45,6 +46,17 @@ function DaysSection(): React.JSX.Element | null {
   );
 }
 
+/** Makes its item a drop target for photos moving into the group. */
+function GroupDrop({
+  groupId,
+  children,
+}: {
+  groupId: GroupId;
+  children: (drop: ReturnType<typeof useGroupDrop>) => React.JSX.Element;
+}): React.JSX.Element {
+  return children(useGroupDrop(groupId));
+}
+
 function GroupsSection(): React.JSX.Element {
   const groups = useApp((state) => state.groups);
   const scope = useApp((state) => state.scope);
@@ -77,25 +89,29 @@ function GroupsSection(): React.JSX.Element {
   const active = groups.filter((group) => !isArchived(group));
   const archived = groups.filter((group) => isArchived(group));
   const item = (group: GroupSummary): React.JSX.Element => (
-    <Item
-      key={group.id}
-      icon="stack"
-      label={group.name}
-      current={sameScope(scope, { kind: 'group', groupId: group.id })}
-      marked={markedSet.has(group.id)}
-      title={`${group.name}（⌘クリックで複数選択）`}
-      detail={
-        <>
-          {group.pickedCount > 0 ? (
-            <span className="text-accent mr-1.5">{group.pickedCount}</span>
-          ) : null}
-          {group.photoCount}
-        </>
-      }
-      onClick={(event) => {
-        onClick(group.id, event);
-      }}
-    />
+    <GroupDrop key={group.id} groupId={group.id}>
+      {(drop) => (
+        <Item
+          drop={drop}
+          icon="stack"
+          label={group.name}
+          current={sameScope(scope, { kind: 'group', groupId: group.id })}
+          marked={markedSet.has(group.id)}
+          title={`${group.name}（⌘クリックで複数選択）`}
+          detail={
+            <>
+              {group.pickedCount > 0 ? (
+                <span className="text-accent mr-1.5">{group.pickedCount}</span>
+              ) : null}
+              {group.photoCount}
+            </>
+          }
+          onClick={(event) => {
+            onClick(group.id, event);
+          }}
+        />
+      )}
+    </GroupDrop>
   );
 
   return (

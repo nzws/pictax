@@ -17,6 +17,7 @@ import { Button } from '../../ui/button';
 import { EmptyLibrary } from './empty-library';
 import { Inspector } from './inspector';
 import { CELL_SIZES, HideGroupButton, LibraryHeader } from './library-header';
+import { PhotoDragProvider } from './photo-drag';
 import { PhotoGrid } from './photo-grid';
 import { RenameGroupDialog } from './rename-group-dialog';
 import { Sidebar } from './sidebar';
@@ -173,76 +174,80 @@ export function LibraryView(): React.JSX.Element {
   };
 
   return (
-    <div className="grid h-full min-h-0 grid-cols-[232px_minmax(0,1fr)_288px]">
-      <Sidebar />
-      <section aria-label={title} className="bg-surround flex min-h-0 min-w-0 flex-col">
-        <LibraryHeader
-          title={title}
-          count={photos.length}
-          scope={scope}
-          scopeGroup={scopeGroup}
-          onRename={setRenaming}
-          onCompare={(groupId) => navigate({ kind: 'compare', groupId, photoId: selection.focus })}
+    <PhotoDragProvider selection={selection} order={order} photos={byId}>
+      <div className="grid h-full min-h-0 grid-cols-[232px_minmax(0,1fr)_288px]">
+        <Sidebar />
+        <section aria-label={title} className="bg-surround flex min-h-0 min-w-0 flex-col">
+          <LibraryHeader
+            title={title}
+            count={photos.length}
+            scope={scope}
+            scopeGroup={scopeGroup}
+            onRename={setRenaming}
+            onCompare={(groupId) =>
+              navigate({ kind: 'compare', groupId, photoId: selection.focus })
+            }
+          />
+          <div className="min-h-0 flex-1">
+            {roots.length === 0 && !loading ? (
+              <EmptyLibrary />
+            ) : (
+              <PhotoGrid
+                key={scopeKey(scope)}
+                restore={{
+                  anchor: anchors.get(scopeKey(scope)),
+                  remember: (anchor) => {
+                    anchors.set(scopeKey(scope), anchor);
+                  },
+                  focus: selection.focus,
+                }}
+                label={`${title}の写真`}
+                photos={photos}
+                sections={sections}
+                recommended={recommended}
+                selection={selection}
+                onSelectionChange={setSelection}
+                onOpen={openCompare}
+                cellSize={CELL_SIZES[cellSize]}
+                onLayout={setLayout}
+                renderHeaderActions={(groupId) =>
+                  groupId === null ? null : (
+                    <>
+                      <HideGroupButton group={groups.find((group) => group.id === groupId)} />
+                      <Button
+                        size="sm"
+                        tone="quiet"
+                        icon="compare"
+                        aria-label="このグループを比較"
+                        title="このグループを比較"
+                        onClick={() => navigate({ kind: 'compare', groupId, photoId: null })}
+                      />
+                    </>
+                  )
+                }
+              />
+            )}
+          </div>
+        </section>
+        <Inspector
+          focus={selection.focus}
+          targets={targets}
+          onCompare={openCompare}
+          onEdit={openEditor}
+          onCreateDraft={onCreateDraft}
+          canCreateDraft={draftPhotos.length > 0}
         />
-        <div className="min-h-0 flex-1">
-          {roots.length === 0 && !loading ? (
-            <EmptyLibrary />
-          ) : (
-            <PhotoGrid
-              key={scopeKey(scope)}
-              restore={{
-                anchor: anchors.get(scopeKey(scope)),
-                remember: (anchor) => {
-                  anchors.set(scopeKey(scope), anchor);
-                },
-                focus: selection.focus,
-              }}
-              label={`${title}の写真`}
-              photos={photos}
-              sections={sections}
-              recommended={recommended}
-              selection={selection}
-              onSelectionChange={setSelection}
-              onOpen={openCompare}
-              cellSize={CELL_SIZES[cellSize]}
-              onLayout={setLayout}
-              renderHeaderActions={(groupId) =>
-                groupId === null ? null : (
-                  <>
-                    <HideGroupButton group={groups.find((group) => group.id === groupId)} />
-                    <Button
-                      size="sm"
-                      tone="quiet"
-                      icon="compare"
-                      aria-label="このグループを比較"
-                      title="このグループを比較"
-                      onClick={() => navigate({ kind: 'compare', groupId, photoId: null })}
-                    />
-                  </>
-                )
-              }
-            />
-          )}
-        </div>
-      </section>
-      <Inspector
-        focus={selection.focus}
-        targets={targets}
-        onCompare={openCompare}
-        onEdit={openEditor}
-        onCreateDraft={onCreateDraft}
-        canCreateDraft={draftPhotos.length > 0}
-      />
-      <RenameGroupDialog
-        group={renaming}
-        onClose={() => setRenaming(null)}
-        onRename={(name) => {
-          if (renaming !== null) {
-            void actions.rename(renaming.id, name);
-          }
-          setRenaming(null);
-        }}
-      />
-    </div>
+        <RenameGroupDialog
+          group={renaming}
+          onClose={() => setRenaming(null)}
+          onRename={(name) => {
+            if (renaming !== null) {
+              void actions.rename(renaming.id, name);
+            }
+            setRenaming(null);
+          }}
+        />
+      </div>
+    </PhotoDragProvider>
   );
 }
