@@ -6,18 +6,22 @@ import type { Selection } from '../../lib/selection';
 /** How far the pointer moves before a press becomes a drag, in px. */
 export const DRAG_DISTANCE = 6;
 
-const GROUP_PREFIX = 'group:';
+/** Where a group accepts drops; each surface needs its own droppable id. */
+export type DropSurface = 'sidebar' | 'header';
 
-export function groupDropId(id: GroupId): string {
-  return `${GROUP_PREFIX}${id}`;
+export function groupDropId(id: GroupId, surface: DropSurface): string {
+  return `group:${surface}:${id}`;
 }
 
-export function parseGroupDropId(id: unknown): GroupId | null {
-  if (typeof id !== 'string' || !id.startsWith(GROUP_PREFIX)) {
+/** The group a drop target stands for, read from its droppable data. */
+export function dropGroup(data: unknown): GroupId | null {
+  if (typeof data !== 'object' || data === null || !('groupId' in data)) {
     return null;
   }
-  const value = Number(id.slice(GROUP_PREFIX.length));
-  return Number.isSafeInteger(value) && value > 0 ? groupId(value) : null;
+  const value = data.groupId;
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0
+    ? groupId(value)
+    : null;
 }
 
 /** The photos a drag carries: the whole selection when it holds the dragged photo. */
@@ -36,4 +40,19 @@ export function photosToMove(
   groupOf: (id: PhotoId) => GroupId | null,
 ): PhotoId[] {
   return dragged.filter((id) => groupOf(id) !== target);
+}
+
+/**
+ * Keeps the targets that are actually on screen at the pointer: `hits` is what the browser
+ * hit-tests there, so a target scrolled out of view behind a toolbar is not among them.
+ */
+export function onlyVisible<Id>(
+  ids: readonly Id[],
+  nodeOf: (id: Id) => HTMLElement | null,
+  hits: readonly Element[],
+): Id[] {
+  return ids.filter((id) => {
+    const node = nodeOf(id);
+    return node !== null && hits.some((hit) => node.contains(hit));
+  });
 }

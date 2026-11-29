@@ -61,3 +61,35 @@ test('a group whose photos are all dragged away disappears', async ({ page }) =>
   await expect(page.getByText(/枚を移動しました$/u)).toBeVisible();
   await expect(groups(page).getByTitle(sourceTitle, { exact: true })).toHaveCount(0);
 });
+
+test('a sidebar group takes a drop while its grid header is on screen too', async ({ page }) => {
+  await open(page);
+  await expect(page.getByLabel(/^写真を読み込み中/u)).toBeHidden({ timeout: 15_000 });
+  const list = grid(page);
+  const firstTitle = String(await groups(page).getByRole('button').first().getAttribute('title'));
+  const firstName = firstTitle.replace(/（.*$/u, '');
+  await expect(list.getByRole('heading', { name: firstName, level: 3 })).toBeVisible();
+  // The first group has fewer photos than this, so this one sits in a later group.
+  const photo = list.getByRole('button', { name: /^DSC/u }).nth(10);
+  await photo.scrollIntoViewIfNeeded();
+  await photo.click();
+
+  await dragTo(page, photo, groups(page).getByTitle(firstTitle, { exact: true }));
+
+  await expect(page.getByText('1枚を移動しました')).toBeVisible();
+});
+
+test('a grid group header takes a drop while its sidebar row is mounted too', async ({ page }) => {
+  await open(page);
+  await expect(page.getByLabel(/^写真を読み込み中/u)).toBeHidden({ timeout: 15_000 });
+  const list = grid(page);
+  const firstTitle = String(await groups(page).getByRole('button').first().getAttribute('title'));
+  const firstName = firstTitle.replace(/（.*$/u, '');
+  const header = list.getByRole('heading', { name: firstName, level: 3 });
+  const photo = list.getByRole('button', { name: /^DSC/u }).nth(10);
+  await photo.click();
+
+  await dragTo(page, photo, header);
+
+  await expect(page.getByText('1枚を移動しました')).toBeVisible();
+});

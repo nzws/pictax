@@ -7,7 +7,7 @@ import {
   useSensor,
   useSensors,
 } from '@dnd-kit/core';
-import type { DragEndEvent, DragStartEvent } from '@dnd-kit/core';
+import type { CollisionDetection, DragEndEvent, DragStartEvent } from '@dnd-kit/core';
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 
@@ -18,11 +18,13 @@ import type { Selection } from '../../lib/selection';
 import { PhotoImage } from '../../ui/photo-image';
 import {
   DRAG_DISTANCE,
+  dropGroup,
   groupDropId,
-  parseGroupDropId,
+  onlyVisible,
   photosToDrag,
   photosToMove,
 } from './photo-drag-logic';
+import type { DropSurface } from './photo-drag-logic';
 import { usePhotoActions } from './use-photo-actions';
 
 interface PhotoDragProps {
@@ -31,6 +33,28 @@ interface PhotoDragProps {
   photos: ReadonlyMap<PhotoId, PhotoSummary>;
   children: ReactNode;
 }
+
+/**
+ * The target under the pointer, among those the browser shows there. `pointerWithin` alone
+ * matches a virtualized row that is mounted but scrolled out of view behind the toolbar.
+ */
+const visibleUnderPointer: CollisionDetection = (args) => {
+  const { pointerCoordinates } = args;
+  if (pointerCoordinates === null) {
+    return [];
+  }
+  const hits = document.elementsFromPoint(pointerCoordinates.x, pointerCoordinates.y);
+  const found = pointerWithin(args);
+  const visible = new Set(
+    onlyVisible(
+      found.map((collision) => collision.id),
+      (id) =>
+        args.droppableContainers.find((container) => container.id === id)?.node.current ?? null,
+      hits,
+    ),
+  );
+  return found.filter((collision) => visible.has(collision.id));
+};
 
 /** Lets photo cells be dragged onto a group, in the sidebar or the grid, to move them there. */
 export function PhotoDragProvider({
@@ -52,7 +76,7 @@ export function PhotoDragProvider({
     setDrag(id === undefined ? null : { lead: id, ids: photosToDrag(selection, order, id) });
   };
   const onDragEnd = ({ over }: DragEndEvent): void => {
-    const target = parseGroupDropId(over?.id ?? null);
+    const target = dropGroup(over?.data.current);
     const ids =
       target === null
         ? []
@@ -67,7 +91,7 @@ export function PhotoDragProvider({
     <DndContext
       sensors={sensors}
       // The target is what the pointer is over; a large thumbnail overlaps several sidebar rows.
-      collisionDetection={pointerWithin}
+      collisionDetection={visibleUnderPointer}
       onDragStart={onDragStart}
       onDragEnd={onDragEnd}
       onDragCancel={() => setDrag(null)}
@@ -90,10 +114,16 @@ export function PhotoDragProvider({
 }
 
 /** Makes an element a drop target for the given group. */
-export function useGroupDrop(id: GroupId): {
+export function useGroupDrop(
+  id: GroupId,
+  surface: DropSurface,
+): {
   setNodeRef: (element: HTMLElement | null) => void;
   isOver: boolean;
 } {
-  const { setNodeRef, isOver } = useDroppable({ id: groupDropId(id) });
+  const { setNodeRef, isOver } = useDroppable({
+    id: groupDropId(id, surface),
+    data: { groupId: id },
+  });
   return { setNodeRef, isOver };
 }

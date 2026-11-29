@@ -54,7 +54,7 @@ function GroupDrop({
   groupId: GroupId;
   children: (drop: ReturnType<typeof useGroupDrop>) => React.JSX.Element;
 }): React.JSX.Element {
-  return children(useGroupDrop(groupId));
+  return children(useGroupDrop(groupId, 'sidebar'));
 }
 
 function GroupsSection(): React.JSX.Element {

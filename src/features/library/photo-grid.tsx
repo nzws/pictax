@@ -75,7 +75,7 @@ function DropHeader({
   groupId: GroupId;
   actions: ReactNode;
 }): React.JSX.Element {
-  const { setNodeRef, isOver } = useGroupDrop(groupId);
+  const { setNodeRef, isOver } = useGroupDrop(groupId, 'header');
   return (
     <div
       ref={setNodeRef}
