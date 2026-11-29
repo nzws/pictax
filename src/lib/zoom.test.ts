@@ -60,6 +60,13 @@ describe('panBy', () => {
     expect(y).toBe(500 - 2000);
   });
 
+  it('starts from the centre this pane shows when the shared one is clamped here', () => {
+    const narrow: Frame = { viewW: 600, viewH: 600, imageW: 1000, imageH: 1000 };
+    // A wider pane set the shared centre near its left edge; this pane clamps it to 0.3.
+    const view = { scale: 1, cx: 0.1, cy: 0.5 };
+    expect(panBy(view, narrow, { dx: -50, dy: 0 }).cx).toBeCloseTo(0.35);
+  });
+
   it('leaves a fitted image alone', () => {
     expect(panBy(FIT_VIEW, frame, { dx: 100, dy: 100 })).toBe(FIT_VIEW);
   });

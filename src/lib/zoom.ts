@@ -90,8 +90,10 @@ export function panBy(
   const height = frame.imageH * scale;
   return {
     scale: view.scale,
-    cx: clampCentre(view.cx - dx / width, frame.viewW, width),
-    cy: clampCentre(view.cy - dy / height, frame.viewH, height),
+    // Start from what this pane shows: another pane may have moved the shared centre past
+    // where this one can follow.
+    cx: clampCentre(clampCentre(view.cx, frame.viewW, width) - dx / width, frame.viewW, width),
+    cy: clampCentre(clampCentre(view.cy, frame.viewH, height) - dy / height, frame.viewH, height),
   };
 }
 
