@@ -11,7 +11,7 @@ import { JOB_STATE } from '../../lib/job-state';
 import { Button } from '../../ui/button';
 import { Icon } from '../../ui/icon';
 import type { IconName } from '../../ui/icon';
-import { addLibraryFolder } from './empty-library';
+import { addLibraryFolder, rescanLibraryFolders } from './empty-library';
 import { usePhotoActions } from './use-photo-actions';
 
 function Section({
@@ -201,16 +201,30 @@ export function Sidebar(): React.JSX.Element {
       <Section
         title="フォルダ"
         action={
-          <Button
-            size="sm"
-            tone="quiet"
-            icon="folderPlus"
-            aria-label="フォルダを追加"
-            title="フォルダを追加"
-            onClick={() => {
-              void addLibraryFolder(backend);
-            }}
-          />
+          <div className="flex items-center">
+            {roots.length > 0 ? (
+              <Button
+                size="sm"
+                tone="quiet"
+                icon="rotateCw"
+                aria-label="フォルダを再スキャン"
+                title="フォルダを再スキャン"
+                onClick={() => {
+                  void rescanLibraryFolders(backend, roots);
+                }}
+              />
+            ) : null}
+            <Button
+              size="sm"
+              tone="quiet"
+              icon="folderPlus"
+              aria-label="フォルダを追加"
+              title="フォルダを追加"
+              onClick={() => {
+                void addLibraryFolder(backend);
+              }}
+            />
+          </div>
         }
       >
         {roots.length === 0 ? (

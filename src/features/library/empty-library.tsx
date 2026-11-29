@@ -2,6 +2,7 @@ import { toast } from 'sonner';
 
 import type { Backend } from '../../api/backend';
 import { attempt, useBackend } from '../../app/backend-context';
+import type { LibraryRoot } from '../../bindings/LibraryRoot';
 import { folderName } from '../../lib/format';
 import { Button } from '../../ui/button';
 import { Icon } from '../../ui/icon';
@@ -16,6 +17,16 @@ export async function addLibraryFolder(backend: Backend): Promise<void> {
   if (root !== undefined) {
     toast.success(`「${folderName(root.path)}」を読み込み中`);
   }
+}
+
+/** Rescans every folder for added, changed and removed files; progress shows in the title bar. */
+export async function rescanLibraryFolders(
+  backend: Backend,
+  roots: readonly LibraryRoot[],
+): Promise<void> {
+  await Promise.all(
+    roots.map((root) => attempt(backend.invoke('rescan_library_root', { rootId: root.id }))),
+  );
 }
 
 export function EmptyLibrary(): React.JSX.Element {

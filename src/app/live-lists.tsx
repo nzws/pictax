@@ -1,5 +1,7 @@
 import { use, useEffect } from 'react';
+import { toast } from 'sonner';
 
+import { folderName } from '../lib/format';
 import { useAppEvents, useBackend } from './backend-context';
 import { StoreContext } from './store';
 import type { Lists } from './store';
@@ -25,6 +27,10 @@ export function LiveLists(): null {
   useAppEvents(['importProgress'], (event) => {
     if (event.type === 'importProgress') {
       store?.getState().recordImport(event.progress);
+      if (event.progress.error !== null) {
+        const root = roots.data?.find((candidate) => candidate.id === event.progress.rootId);
+        toast.error(`「${folderName(root?.path ?? 'フォルダ')}」を読み込めません`);
+      }
     }
   });
 
