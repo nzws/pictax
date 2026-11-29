@@ -21,6 +21,7 @@ function CompareKeys({ onKey }: { onKey: (id: string) => void }): React.JSX.Elem
     unreview: record('unreview'),
     rate: record('rate'),
     edit: record('edit'),
+    hideGroup: record('hideGroup'),
     back: record('back'),
   });
   return (

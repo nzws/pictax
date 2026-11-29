@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
-import { attempt, useBackend } from '../../app/backend-context';
-import { SHORTCUTS } from '../../app/shortcuts';
+import { useBackend } from '../../app/backend-context';
 import { scopeFilter, scopeKey, useApp } from '../../app/store';
 import type { Scope } from '../../app/store';
 import { useBackendQuery } from '../../app/use-backend-query';
@@ -10,14 +9,14 @@ import type { GroupSummary } from '../../bindings/GroupSummary';
 import type { LibraryRoot } from '../../bindings/LibraryRoot';
 import type { PhotoId } from '../../bindings/PhotoId';
 import type { PhotoSummary } from '../../bindings/PhotoSummary';
-import { folderName, formatCount, formatDay } from '../../lib/format';
+import { folderName, formatDay } from '../../lib/format';
 import type { GridLayout, SectionInfo } from '../../lib/grid-layout';
 import { prune, targets as selectionTargets } from '../../lib/selection';
 import { unreachable } from '../../lib/unreachable';
 import { Button } from '../../ui/button';
-import { Segmented } from '../../ui/segmented';
 import { EmptyLibrary } from './empty-library';
 import { Inspector } from './inspector';
+import { CELL_SIZES, HideGroupButton, LibraryHeader } from './library-header';
 import { PhotoGrid } from './photo-grid';
 import { RenameGroupDialog } from './rename-group-dialog';
 import { Sidebar } from './sidebar';
@@ -27,15 +26,6 @@ import { usePhotoActions } from './use-photo-actions';
 
 /** Stable while loading, so memoized layouts do not rebuild every render. */
 const NO_PHOTOS: PhotoSummary[] = [];
-
-const CELL_SIZES = { s: 112, m: 168, l: 248 } as const;
-type CellSize = keyof typeof CELL_SIZES;
-
-const CELL_OPTIONS = [
-  { value: 's', label: '小', title: 'サムネイル小' },
-  { value: 'm', label: '中', title: 'サムネイル中' },
-  { value: 'l', label: '大', title: 'サムネイル大' },
-] as const;
 
 function scopeTitle(
   scope: Scope,
@@ -102,29 +92,6 @@ function useSections(scope: Scope): {
   return { sections, recommended };
 }
 
-/** Hides a group from the unhandled list, or shows a hidden one there again. */
-function HideGroupButton({ group }: { group: GroupSummary | undefined }): React.JSX.Element | null {
-  const backend = useBackend();
-  if (group === undefined) {
-    return null;
-  }
-  const label = group.hidden ? 'このグループを再表示' : 'このグループを非表示';
-  return (
-    <Button
-      size="sm"
-      tone="quiet"
-      icon={group.hidden ? 'eyeOff' : 'eye'}
-      aria-label={label}
-      title={group.hidden ? '未対応の一覧に再表示' : '未対応の一覧から非表示'}
-      onClick={() => {
-        void attempt(
-          backend.invoke('set_group_hidden', { groupId: group.id, hidden: !group.hidden }),
-        );
-      }}
-    />
-  );
-}
-
 /** Sidebar, the sectioned photo grid and the inspector. */
 export function LibraryView(): React.JSX.Element {
   const scope = useApp((state) => state.scope);
@@ -135,7 +102,6 @@ export function LibraryView(): React.JSX.Element {
   const navigate = useApp((state) => state.navigate);
   const anchors = useApp((state) => state.listMemory.anchors);
   const cellSize = useApp((state) => state.thumbnailSize);
-  const setCellSize = useApp((state) => state.setThumbnailSize);
   const actions = usePhotoActions();
   const createDraft = useCreateDraft();
   const { photos, loading } = usePhotos(scope);
@@ -181,7 +147,20 @@ export function LibraryView(): React.JSX.Element {
     },
     [navigate],
   );
-  useLibraryHotkeys({ layout, targets, onOpen: openCompare, onEdit: openEditor });
+  const toggleFocusedGroup = (): void => {
+    const groupId = selection.focus === null ? null : byId.get(selection.focus)?.groupId;
+    const group = groups.find((candidate) => candidate.id === groupId);
+    if (group !== undefined) {
+      void actions.setGroupHidden(group.id, !group.hidden);
+    }
+  };
+  useLibraryHotkeys({
+    layout,
+    targets,
+    onOpen: openCompare,
+    onEdit: openEditor,
+    onToggleHidden: toggleFocusedGroup,
+  });
 
   const isPicked = (id: PhotoId): boolean => byId.get(id)?.status === 'picked';
   const pickedTargets = targets.filter((id) => isPicked(id));
@@ -197,38 +176,13 @@ export function LibraryView(): React.JSX.Element {
     <div className="grid h-full min-h-0 grid-cols-[232px_minmax(0,1fr)_288px]">
       <Sidebar />
       <section aria-label={title} className="bg-surround flex min-h-0 min-w-0 flex-col">
-        <div className="border-line flex h-11 shrink-0 items-center gap-3 border-b px-4">
-          <div className="flex min-w-0 flex-1 items-baseline gap-2">
-            <h1 className="truncate text-[14px] font-semibold tracking-[-0.01em]">{title}</h1>
-            <span className="tabular text-2xs text-ink-3 shrink-0">
-              {formatCount(photos.length)}枚
-            </span>
-          </div>
-          {scopeGroup === undefined ? null : (
-            <>
-              <Button size="sm" tone="quiet" icon="pencil" onClick={() => setRenaming(scopeGroup)}>
-                名前を変更
-              </Button>
-              <Button
-                size="sm"
-                icon="compare"
-                shortcut={SHORTCUTS.library.keys.open}
-                onClick={() =>
-                  navigate({ kind: 'compare', groupId: scopeGroup.id, photoId: selection.focus })
-                }
-              >
-                比較
-              </Button>
-            </>
-          )}
-          <Segmented<CellSize>
-            label="サムネイルの大きさ"
-            className="w-[108px]"
-            value={cellSize}
-            onChange={setCellSize}
-            options={CELL_OPTIONS}
-          />
-        </div>
+        <LibraryHeader
+          title={title}
+          count={photos.length}
+          scopeGroup={scopeGroup}
+          onRename={setRenaming}
+          onCompare={(groupId) => navigate({ kind: 'compare', groupId, photoId: selection.focus })}
+        />
         <div className="min-h-0 flex-1">
           {roots.length === 0 && !loading ? (
             <EmptyLibrary />

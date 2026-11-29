@@ -113,6 +113,11 @@ export function CompareView({
         void actions.setRating(active.id, Number(chord));
       }
     },
+    hideGroup: () => {
+      if (group !== undefined) {
+        void actions.setGroupHidden(group.id, !group.hidden);
+      }
+    },
     edit,
     back: () => {
       if (zoom) {

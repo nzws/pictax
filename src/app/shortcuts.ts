@@ -24,6 +24,7 @@ const JUDGE = {
   reject: { chords: ['x'], label: '除外' },
   unreview: { chords: ['u'], label: '未判定に戻す' },
   rate: { chords: RATINGS, label: '星の数（0 で解除）' },
+  hideGroup: { chords: ['h'], label: 'グループの非表示を切り替え' },
 } as const satisfies Record<string, Shortcut>;
 
 /**
