@@ -14,6 +14,7 @@ export interface PhotoActions {
   merge: (groupIds: readonly GroupId[]) => Promise<GroupId | undefined>;
   rename: (groupId: GroupId, name: string) => Promise<void>;
   setGroupHidden: (groupId: GroupId, hidden: boolean) => Promise<void>;
+  hideGroups: (groupIds: readonly GroupId[]) => Promise<void>;
 }
 
 /** Library mutations; failures surface as toasts and the change events refresh the views. */
@@ -57,6 +58,17 @@ export function usePhotoActions(): PhotoActions {
         const done = await attempt(backend.invoke('set_group_hidden', { groupId, hidden }));
         if (done !== undefined) {
           toast.success(hidden ? 'グループを非表示にしました' : 'グループを再表示しました');
+        }
+      },
+      hideGroups: async (groupIds) => {
+        const results = await Promise.all(
+          groupIds.map((groupId) =>
+            attempt(backend.invoke('set_group_hidden', { groupId, hidden: true })),
+          ),
+        );
+        const hidden = results.filter((result) => result !== undefined).length;
+        if (hidden > 0) {
+          toast.success(`${hidden}グループを非表示にしました`);
         }
       },
     }),

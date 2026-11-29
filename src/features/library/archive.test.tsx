@@ -1,19 +1,12 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
+import { firstOf } from '../../test/first-of';
 import { renderApp } from '../../test/render-app';
 import type { RenderedApp } from '../../test/render-app';
 
 function groupsSection(): HTMLElement {
   return screen.getByRole('region', { name: /^グループ/u });
-}
-
-function firstOf<T>(items: readonly T[]): T {
-  const [first] = items;
-  if (first === undefined) {
-    throw new Error('empty list');
-  }
-  return first;
 }
 
 async function hideFirstGroup({ user }: RenderedApp): Promise<string> {

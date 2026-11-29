@@ -1,7 +1,9 @@
 import { SHORTCUTS } from '../../app/shortcuts';
 import { useApp } from '../../app/store';
+import type { Scope } from '../../app/store';
 import type { GroupId } from '../../bindings/GroupId';
 import type { GroupSummary } from '../../bindings/GroupSummary';
+import { unhandledGroupsOfDay } from '../../lib/archive';
 import { formatCount } from '../../lib/format';
 import { Button } from '../../ui/button';
 import { Segmented } from '../../ui/segmented';
@@ -41,16 +43,38 @@ export function HideGroupButton({
   );
 }
 
+/** Hides every group of the day that is still to deal with. */
+function HideDayButton({ day }: { day: string }): React.JSX.Element {
+  const groups = useApp((state) => state.groups);
+  const actions = usePhotoActions();
+  const unhandled = unhandledGroupsOfDay(groups, day);
+  return (
+    <Button
+      size="sm"
+      tone="quiet"
+      icon="eyeOff"
+      disabled={unhandled.length === 0}
+      onClick={() => {
+        void actions.hideGroups(unhandled.map((group) => group.id));
+      }}
+    >
+      未対応をすべて非表示
+    </Button>
+  );
+}
+
 /** The list's title bar: its name, size, the group's own actions and the thumbnail size. */
 export function LibraryHeader({
   title,
   count,
+  scope,
   scopeGroup,
   onRename,
   onCompare,
 }: {
   title: string;
   count: number;
+  scope: Scope;
   scopeGroup: GroupSummary | undefined;
   onRename: (group: GroupSummary) => void;
   onCompare: (groupId: GroupId) => void;
@@ -63,6 +87,7 @@ export function LibraryHeader({
         <h1 className="truncate text-[14px] font-semibold tracking-[-0.01em]">{title}</h1>
         <span className="tabular text-2xs text-ink-3 shrink-0">{formatCount(count)}枚</span>
       </div>
+      {scope.kind === 'day' ? <HideDayButton day={scope.day} /> : null}
       {scopeGroup === undefined ? null : (
         <>
           <Button size="sm" tone="quiet" icon="pencil" onClick={() => onRename(scopeGroup)}>

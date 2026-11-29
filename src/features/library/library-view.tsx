@@ -179,6 +179,7 @@ export function LibraryView(): React.JSX.Element {
         <LibraryHeader
           title={title}
           count={photos.length}
+          scope={scope}
           scopeGroup={scopeGroup}
           onRename={setRenaming}
           onCompare={(groupId) => navigate({ kind: 'compare', groupId, photoId: selection.focus })}
