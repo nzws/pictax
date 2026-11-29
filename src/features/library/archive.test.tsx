@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
+import { openComposerWithPickedPhotos } from '../../test/composer-kit';
 import { firstOf } from '../../test/first-of';
 import { renderApp } from '../../test/render-app';
 import type { RenderedApp } from '../../test/render-app';
@@ -49,5 +50,19 @@ describe('sidebar archive', () => {
       const archive = within(groupsSection()).getByRole('button', { name: /^アーカイブ/u });
       expect(archive.getAttribute('aria-expanded')).toBe('true');
     });
+  });
+});
+
+describe('archive after queueing a post', () => {
+  it('archives the group once a post from it is queued', async () => {
+    const app = await renderApp();
+    await openComposerWithPickedPhotos(app);
+    await app.user.click(screen.getByRole('button', { name: '投稿キューへ' }));
+    await screen.findByText('投稿キューに追加しました');
+    await app.user.click(screen.getByRole('button', { name: 'ライブラリ' }));
+
+    await expect(
+      within(groupsSection()).findByRole('button', { name: /^アーカイブ/u }),
+    ).resolves.toBeInstanceOf(HTMLElement);
   });
 });
