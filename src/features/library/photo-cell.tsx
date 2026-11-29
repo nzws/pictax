@@ -25,6 +25,7 @@ export interface CellProps {
   focused: boolean;
   recommended: boolean;
   onPointer: (id: PhotoId, event: MouseEvent) => void;
+  onClickRelease: (id: PhotoId, event: MouseEvent) => void;
   onOpen: (id: PhotoId) => void;
 }
 
@@ -35,6 +36,7 @@ function CellView({
   focused,
   recommended,
   onPointer,
+  onClickRelease,
   onOpen,
 }: CellProps): React.JSX.Element {
   const rejected = photo.status === 'rejected';
@@ -48,6 +50,9 @@ function CellView({
       tabIndex={focused ? 0 : -1}
       onMouseDown={(event) => {
         onPointer(photo.id, event);
+      }}
+      onClick={(event) => {
+        onClickRelease(photo.id, event);
       }}
       onDoubleClick={() => {
         onOpen(photo.id);

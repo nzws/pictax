@@ -10,13 +10,15 @@ import type { PhotoSummary } from '../../bindings/PhotoSummary';
 import { buildGridLayout } from '../../lib/grid-layout';
 import type { GridLayout, GridRow, SectionInfo } from '../../lib/grid-layout';
 import type { Selection } from '../../lib/selection';
-import { select } from '../../lib/selection';
+import { press, single } from '../../lib/selection';
 import { Cell } from './photo-cell';
 import { anchorAt, useListRestore } from './use-list-restore';
 
 const GAP = 6;
 const HEADER_HEIGHT = 46;
 const PADDING = 16;
+/** How far the pointer moves before a press becomes a drag, in px. */
+export const DRAG_DISTANCE = 6;
 
 interface PhotoGridProps {
   label: string;
@@ -146,20 +148,30 @@ export function PhotoGrid({
   useLayoutEffect(() => {
     latest.current = { selection, order: layout.order, onSelectionChange };
   });
+  const pendingCollapse = useRef<{ id: PhotoId; x: number; y: number } | null>(null);
   const stablePointer = useCallback((id: PhotoId, event: MouseEvent) => {
     const { current } = latest;
     if (event.button === 0) {
-      current.onSelectionChange(
-        select(current.selection, current.order, {
-          id,
-          range: event.shiftKey,
-          toggle:
-            event.metaKey ||
-            event.ctrlKey ||
-            (event.target instanceof Element &&
-              event.target.closest('[data-select-toggle]') !== null),
-        }),
-      );
+      const { next, collapseOnClick } = press(current.selection, current.order, {
+        id,
+        range: event.shiftKey,
+        toggle:
+          event.metaKey ||
+          event.ctrlKey ||
+          (event.target instanceof Element &&
+            event.target.closest('[data-select-toggle]') !== null),
+      });
+      pendingCollapse.current = collapseOnClick ? { id, x: event.clientX, y: event.clientY } : null;
+      current.onSelectionChange(next);
+    }
+  }, []);
+  const stableClick = useCallback((id: PhotoId, event: MouseEvent) => {
+    const pending = pendingCollapse.current;
+    pendingCollapse.current = null;
+    const moved =
+      pending === null ? 0 : Math.hypot(event.clientX - pending.x, event.clientY - pending.y);
+    if (pending?.id === id && moved < DRAG_DISTANCE) {
+      latest.current.onSelectionChange(single(id));
     }
   }, []);
 
@@ -197,6 +209,7 @@ export function PhotoGrid({
                         focused={focus === id}
                         recommended={recommended.has(id)}
                         onPointer={stablePointer}
+                        onClickRelease={stableClick}
                         onOpen={onOpen}
                       />
                     );

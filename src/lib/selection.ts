@@ -56,6 +56,21 @@ export function select(selection: Selection, order: readonly PhotoId[], click: C
   return single(id);
 }
 
+/**
+ * A mouse press. Pressing a photo of a multi-selection keeps the selection so it can be dragged;
+ * the click that follows, if no drag happened, narrows it to that photo.
+ */
+export function press(
+  selection: Selection,
+  order: readonly PhotoId[],
+  click: Click,
+): { next: Selection; collapseOnClick: boolean } {
+  if (!click.range && !click.toggle && selection.ids.size > 1 && selection.ids.has(click.id)) {
+    return { next: { ...selection, focus: click.id }, collapseOnClick: true };
+  }
+  return { next: select(selection, order, click), collapseOnClick: false };
+}
+
 export function selectAll(order: readonly PhotoId[]): Selection {
   const [first] = order;
   return { ids: new Set(order), anchor: first ?? null, focus: order.at(-1) ?? null };
