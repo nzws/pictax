@@ -1,79 +1,47 @@
-import { clsx } from 'clsx';
 import { useState } from 'react';
-import type { ReactNode } from 'react';
 
 import { useBackend } from '../../app/backend-context';
 import { sameScope, useApp } from '../../app/store';
 import type { Scope } from '../../app/store';
 import type { GroupId } from '../../bindings/GroupId';
+import type { GroupSummary } from '../../bindings/GroupSummary';
+import { isArchived, partitionDays } from '../../lib/archive';
 import { folderName, formatCount, formatDay } from '../../lib/format';
 import { JOB_STATE } from '../../lib/job-state';
 import { Button } from '../../ui/button';
-import { Icon } from '../../ui/icon';
-import type { IconName } from '../../ui/icon';
 import { addLibraryFolder } from './empty-library';
+import { Archive, Item, Section } from './sidebar-parts';
 import { usePhotoActions } from './use-photo-actions';
 
-function Section({
-  title,
-  action,
-  children,
-}: {
-  title: string;
-  action?: ReactNode;
-  children: ReactNode;
-}): React.JSX.Element {
-  return (
-    <section className="mt-4 first:mt-1">
-      <div className="mb-0.5 flex h-6 items-center justify-between pr-1 pl-2.5">
-        <h2 className="text-2xs text-ink-3 font-semibold">{title}</h2>
-        {action}
-      </div>
-      <ul className="flex flex-col gap-px">{children}</ul>
-    </section>
+function DaysSection(): React.JSX.Element | null {
+  const days = useApp((state) => state.days);
+  const groups = useApp((state) => state.groups);
+  const scope = useApp((state) => state.scope);
+  const setScope = useApp((state) => state.setScope);
+  if (days.length === 0) {
+    return null;
+  }
+  const { active, archived } = partitionDays(days, groups);
+  const item = (day: (typeof days)[number]): React.JSX.Element => (
+    <Item
+      key={day.day}
+      icon="calendar"
+      label={formatDay(day.day)}
+      detail={formatCount(day.photoCount)}
+      current={sameScope(scope, { kind: 'day', day: day.day })}
+      onClick={() => setScope({ kind: 'day', day: day.day })}
+    />
   );
-}
-
-interface ItemProps {
-  icon?: IconName;
-  label: string;
-  detail?: ReactNode;
-  current: boolean;
-  marked?: boolean;
-  onClick: (event: React.MouseEvent) => void;
-  title?: string;
-}
-
-function Item({
-  icon,
-  label,
-  detail,
-  current,
-  marked = false,
-  onClick,
-  title,
-}: ItemProps): React.JSX.Element {
   return (
-    <li>
-      <button
-        type="button"
-        aria-current={current ? 'true' : undefined}
-        aria-pressed={marked ? true : undefined}
-        title={title ?? label}
-        onClick={onClick}
-        className={clsx(
-          'flex h-7 w-full min-w-0 items-center gap-2 rounded-md px-2.5 text-left text-[12.5px] transition-colors duration-100',
-          current ? 'bg-white/10 text-ink' : 'text-ink-2 hover:bg-white/5 hover:text-ink',
-          marked && !current && 'bg-accent-soft text-ink',
-        )}
+    <Section title="撮影日">
+      {active.map((entry) => item(entry))}
+      <Archive
+        count={archived.length}
+        holdsCurrent={scope.kind === 'day' && archived.some((day) => day.day === scope.day)}
       >
-        {icon === undefined ? null : <Icon name={icon} size={15} className="shrink-0 opacity-80" />}
-        <span className="min-w-0 flex-1 truncate">{label}</span>
-        {detail === undefined ? null : (
-          <span className="tabular text-2xs text-ink-3 shrink-0">{detail}</span>
-        )}
-      </button>
-    </li>
+        {archived.map((entry) => item(entry))}
+      </Archive>
+    </Section>
   );
 }
 
@@ -106,29 +74,41 @@ function GroupsSection(): React.JSX.Element {
     setScope({ kind: 'group', groupId: id });
   };
 
+  const active = groups.filter((group) => !isArchived(group));
+  const archived = groups.filter((group) => isArchived(group));
+  const item = (group: GroupSummary): React.JSX.Element => (
+    <Item
+      key={group.id}
+      icon="stack"
+      label={group.name}
+      current={sameScope(scope, { kind: 'group', groupId: group.id })}
+      marked={markedSet.has(group.id)}
+      title={`${group.name}（⌘クリックで複数選択）`}
+      detail={
+        <>
+          {group.pickedCount > 0 ? (
+            <span className="text-accent mr-1.5">{group.pickedCount}</span>
+          ) : null}
+          {group.photoCount}
+        </>
+      }
+      onClick={(event) => {
+        onClick(group.id, event);
+      }}
+    />
+  );
+
   return (
-    <Section title={`グループ ${groups.length > 0 ? groups.length : ''}`}>
-      {groups.map((group) => (
-        <Item
-          key={group.id}
-          icon="stack"
-          label={group.name}
-          current={sameScope(scope, { kind: 'group', groupId: group.id })}
-          marked={markedSet.has(group.id)}
-          title={`${group.name}（⌘クリックで複数選択）`}
-          detail={
-            <>
-              {group.pickedCount > 0 ? (
-                <span className="text-accent mr-1.5">{group.pickedCount}</span>
-              ) : null}
-              {group.photoCount}
-            </>
-          }
-          onClick={(event) => {
-            onClick(group.id, event);
-          }}
-        />
-      ))}
+    <Section title={`グループ ${active.length > 0 ? active.length : ''}`}>
+      {active.map((entry) => item(entry))}
+      <Archive
+        count={archived.length}
+        holdsCurrent={
+          scope.kind === 'group' && archived.some((group) => group.id === scope.groupId)
+        }
+      >
+        {archived.map((entry) => item(entry))}
+      </Archive>
       {marked.length >= 2 ? (
         <li className="bg-accent-soft mt-1.5 flex items-center gap-2 rounded-md px-2.5 py-1.5">
           <span className="text-2xs text-ink flex-1">{marked.length}件選択中</span>
@@ -228,20 +208,7 @@ export function Sidebar(): React.JSX.Element {
           />
         ))}
       </Section>
-      {days.length > 0 ? (
-        <Section title="撮影日">
-          {days.map((day) => (
-            <Item
-              key={day.day}
-              icon="calendar"
-              label={formatDay(day.day)}
-              detail={formatCount(day.photoCount)}
-              current={is({ kind: 'day', day: day.day })}
-              onClick={() => setScope({ kind: 'day', day: day.day })}
-            />
-          ))}
-        </Section>
-      ) : null}
+      <DaysSection />
       {groups.length > 0 ? <GroupsSection /> : null}
       <Section title="下書き">
         {drafts.length === 0 ? (
