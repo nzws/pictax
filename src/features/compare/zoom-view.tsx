@@ -1,31 +1,31 @@
-import { useLayoutEffect, useRef } from 'react';
-
 import { useBackend } from '../../app/backend-context';
 import type { PhotoSummary } from '../../bindings/PhotoSummary';
+import { ACTUAL_VIEW } from '../../lib/zoom';
+import type { ZoomView as ZoomState } from '../../lib/zoom';
 import { usePreviewPath } from './use-preview-path';
+import { ZoomableImage } from './zoomable-image';
 
-/** The active photo at 100% of the preview's pixels, centred and panned by scrolling. */
-export function ZoomView({ photo }: { photo: PhotoSummary }): React.JSX.Element {
+/** The active photo alone, opened at 100% of the preview's pixels; wheel zooms, drag pans. */
+export function ZoomView({
+  photo,
+  view,
+  onViewChange,
+}: {
+  photo: PhotoSummary;
+  view: ZoomState;
+  onViewChange: (view: ZoomState) => void;
+}): React.JSX.Element {
   const backend = useBackend();
   const path = usePreviewPath(photo.id);
-  const scroller = useRef<HTMLDivElement>(null);
-
-  useLayoutEffect(() => {
-    const element = scroller.current;
-    if (element !== null && path !== null) {
-      element.scrollLeft = (element.scrollWidth - element.clientWidth) / 2;
-      element.scrollTop = (element.scrollHeight - element.clientHeight) / 2;
-    }
-  }, [path]);
-
   return (
-    <div ref={scroller} className="bg-well flex flex-1 overflow-auto rounded-md">
+    <div className="bg-well flex min-h-0 min-w-0 flex-1 rounded-md">
       {path === null ? null : (
-        <img
+        <ZoomableImage
           src={backend.fileUrl(path)}
           alt={`${photo.fileName}（100%表示）`}
-          draggable={false}
-          className="m-auto block max-w-none"
+          view={view}
+          resetView={ACTUAL_VIEW}
+          onViewChange={onViewChange}
         />
       )}
     </div>

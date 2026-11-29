@@ -1,11 +1,15 @@
 import { clsx } from 'clsx';
 import { useEffect, useRef } from 'react';
 
+import { useBackend } from '../../app/backend-context';
 import { HOTKEY_TARGET } from '../../app/key-events';
 import type { PhotoSummary } from '../../bindings/PhotoSummary';
 import type { PickStatus } from '../../bindings/PickStatus';
+import { FIT_VIEW } from '../../lib/zoom';
+import type { ZoomView } from '../../lib/zoom';
 import { PhotoImage } from '../../ui/photo-image';
 import { usePreviewPath } from './use-preview-path';
+import { ZoomableImage } from './zoomable-image';
 
 const STATUS_LABEL: Record<PickStatus, string> = {
   picked: '採用',
@@ -18,13 +22,18 @@ export function Pane({
   active,
   recommended,
   onActivate,
+  view,
+  onViewChange,
 }: {
   photo: PhotoSummary;
   active: boolean;
   recommended: boolean;
   onActivate: () => void;
+  view: ZoomView;
+  onViewChange: (view: ZoomView) => void;
 }): React.JSX.Element {
-  const path = usePreviewPath(photo.id);
+  const backend = useBackend();
+  const path = usePreviewPath(photo.id) ?? photo.thumbPath;
   return (
     <button
       type="button"
@@ -38,7 +47,17 @@ export function Pane({
       )}
     >
       <div className={clsx('min-h-0 flex-1', photo.status === 'rejected' && 'opacity-35')}>
-        <PhotoImage path={path ?? photo.thumbPath} alt="" />
+        {path === null ? (
+          <PhotoImage path={null} alt="" />
+        ) : (
+          <ZoomableImage
+            src={backend.fileUrl(path)}
+            alt=""
+            view={view}
+            resetView={FIT_VIEW}
+            onViewChange={onViewChange}
+          />
+        )}
       </div>
       <div className="text-2xs mt-2.5 flex h-6 items-center gap-2">
         <span className="text-ink-2 truncate">{photo.fileName}</span>
