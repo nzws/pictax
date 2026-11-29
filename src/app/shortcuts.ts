@@ -9,6 +9,8 @@ export interface Shortcut {
   readonly label: string;
   /** Held rather than pressed: the handler runs on press and again on release. */
   readonly hold?: true;
+  /** A toggle: key repeat from holding the key down is ignored. */
+  readonly once?: true;
 }
 
 export interface ShortcutScreen {
@@ -24,7 +26,7 @@ const JUDGE = {
   reject: { chords: ['x'], label: '除外' },
   unreview: { chords: ['u'], label: '未判定に戻す' },
   rate: { chords: RATINGS, label: '星の数（0 で解除）' },
-  hideGroup: { chords: ['h'], label: 'グループの非表示を切り替え' },
+  hideGroup: { chords: ['h'], label: 'グループの非表示を切り替え', once: true },
 } as const satisfies Record<string, Shortcut>;
 
 /**
@@ -210,7 +212,7 @@ export function useShortcutsById(
     if (shortcut.hold === true) {
       held.current.set(event.code, id);
     }
-    if (shortcut.hold !== true || !event.repeat) {
+    if ((shortcut.hold !== true && shortcut.once !== true) || !event.repeat) {
       byId[id]?.({ chord, down: true });
     }
   });
