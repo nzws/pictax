@@ -1,4 +1,5 @@
 import { useVirtualizer } from '@tanstack/react-virtual';
+import { clsx } from 'clsx';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import type { MouseEvent, ReactNode } from 'react';
 
@@ -10,8 +11,10 @@ import type { PhotoSummary } from '../../bindings/PhotoSummary';
 import { buildGridLayout } from '../../lib/grid-layout';
 import type { GridLayout, GridRow, SectionInfo } from '../../lib/grid-layout';
 import type { Selection } from '../../lib/selection';
-import { select } from '../../lib/selection';
+import { press, single } from '../../lib/selection';
 import { Cell } from './photo-cell';
+import { useGroupDrop } from './photo-drag';
+import { DRAG_DISTANCE } from './photo-drag-logic';
 import { anchorAt, useListRestore } from './use-list-restore';
 
 const GAP = 6;
@@ -60,6 +63,43 @@ function Header({
       <div className="flex shrink-0 items-center gap-1">{actions}</div>
     </div>
   );
+}
+
+/** A group's header, which photos can be dropped on to move them into the group. */
+function DropHeader({
+  row,
+  groupId,
+  actions,
+}: {
+  row: Extract<GridRow, { kind: 'header' }>;
+  groupId: GroupId;
+  actions: ReactNode;
+}): React.JSX.Element {
+  const { setNodeRef, isOver } = useGroupDrop(groupId, 'header');
+  return (
+    <div
+      ref={setNodeRef}
+      className={clsx(
+        '-mx-2 h-full rounded-md px-2',
+        isOver && 'bg-accent-soft ring-accent ring-1',
+      )}
+    >
+      <Header row={row} actions={actions} />
+    </div>
+  );
+}
+
+function GroupHeader({
+  row,
+  actions,
+}: {
+  row: Extract<GridRow, { kind: 'header' }>;
+  actions: ReactNode;
+}): React.JSX.Element {
+  if (row.groupId === null) {
+    return <Header row={row} actions={actions} />;
+  }
+  return <DropHeader row={row} groupId={row.groupId} actions={actions} />;
 }
 
 /**
@@ -146,20 +186,30 @@ export function PhotoGrid({
   useLayoutEffect(() => {
     latest.current = { selection, order: layout.order, onSelectionChange };
   });
+  const pendingCollapse = useRef<{ id: PhotoId; x: number; y: number } | null>(null);
   const stablePointer = useCallback((id: PhotoId, event: MouseEvent) => {
     const { current } = latest;
     if (event.button === 0) {
-      current.onSelectionChange(
-        select(current.selection, current.order, {
-          id,
-          range: event.shiftKey,
-          toggle:
-            event.metaKey ||
-            event.ctrlKey ||
-            (event.target instanceof Element &&
-              event.target.closest('[data-select-toggle]') !== null),
-        }),
-      );
+      const { next, collapseOnClick } = press(current.selection, current.order, {
+        id,
+        range: event.shiftKey,
+        toggle:
+          event.metaKey ||
+          event.ctrlKey ||
+          (event.target instanceof Element &&
+            event.target.closest('[data-select-toggle]') !== null),
+      });
+      pendingCollapse.current = collapseOnClick ? { id, x: event.clientX, y: event.clientY } : null;
+      current.onSelectionChange(next);
+    }
+  }, []);
+  const stableClick = useCallback((id: PhotoId, event: MouseEvent) => {
+    const pending = pendingCollapse.current;
+    pendingCollapse.current = null;
+    const moved =
+      pending === null ? 0 : Math.hypot(event.clientX - pending.x, event.clientY - pending.y);
+    if (pending?.id === id && moved < DRAG_DISTANCE) {
+      latest.current.onSelectionChange(single(id));
     }
   }, []);
 
@@ -183,7 +233,7 @@ export function PhotoGrid({
               }}
             >
               {row.kind === 'header' ? (
-                <Header row={row} actions={renderHeaderActions?.(row.groupId)} />
+                <GroupHeader row={row} actions={renderHeaderActions?.(row.groupId)} />
               ) : (
                 <div className="flex" style={{ gap: GAP }}>
                   {row.ids.map((id) => {
@@ -197,6 +247,7 @@ export function PhotoGrid({
                         focused={focus === id}
                         recommended={recommended.has(id)}
                         onPointer={stablePointer}
+                        onClickRelease={stableClick}
                         onOpen={onOpen}
                       />
                     );

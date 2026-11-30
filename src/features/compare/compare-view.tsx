@@ -8,6 +8,8 @@ import type { GroupId } from '../../bindings/GroupId';
 import type { PhotoId } from '../../bindings/PhotoId';
 import type { PhotoSummary } from '../../bindings/PhotoSummary';
 import type { PickStatus } from '../../bindings/PickStatus';
+import { ACTUAL_VIEW, FIT_VIEW } from '../../lib/zoom';
+import type { ZoomView as ZoomState } from '../../lib/zoom';
 import { Button } from '../../ui/button';
 import { Segmented } from '../../ui/segmented';
 import { useCreateDraft } from '../library/use-create-draft';
@@ -46,6 +48,22 @@ function windowStart({ start, cursor, size, total }: PaneWindow): number {
   return Math.min(start, maxStart);
 }
 
+/** Whether the 100% view is open, and the zoom every pane shares. */
+function useCompareZoom(): {
+  zoom: boolean;
+  view: ZoomState;
+  setView: (view: ZoomState) => void;
+  toggleZoom: () => void;
+} {
+  const [zoom, setZoom] = useState(false);
+  const [view, setView] = useState<ZoomState>(FIT_VIEW);
+  const toggleZoom = (): void => {
+    setView(zoom ? FIT_VIEW : ACTUAL_VIEW);
+    setZoom(!zoom);
+  };
+  return { zoom, view, setView, toggleZoom };
+}
+
 export function CompareView({
   groupId,
   photoId,
@@ -67,7 +85,7 @@ export function CompareView({
   const [count, setCount] = useState<Count>('2');
   const [cursorId, setCursorId] = useState<PhotoId | null>(photoId);
   const [start, setStart] = useState(0);
-  const [zoom, setZoom] = useState(false);
+  const { zoom, view, setView, toggleZoom } = useCompareZoom();
   const size = Number(count);
   const found = photos.findIndex((photo) => photo.id === cursorId);
   const cursor = found === -1 ? 0 : found;
@@ -104,7 +122,7 @@ export function CompareView({
   };
   useShortcuts('compare', {
     move: ({ chord }) => moveTo(chord === 'ArrowLeft' ? cursor - 1 : cursor + 1),
-    zoom: () => setZoom((value) => !value),
+    zoom: toggleZoom,
     pick: () => judge('picked'),
     reject: () => judge('rejected'),
     unreview: () => judge('unreviewed'),
@@ -113,10 +131,15 @@ export function CompareView({
         void actions.setRating(active.id, Number(chord));
       }
     },
+    hideGroup: () => {
+      if (group !== undefined) {
+        void actions.setGroupHidden(group.id, !group.hidden);
+      }
+    },
     edit,
     back: () => {
       if (zoom) {
-        setZoom(false);
+        toggleZoom();
       } else {
         back();
       }
@@ -162,7 +185,7 @@ export function CompareView({
           icon="zoom"
           aria-pressed={zoom}
           shortcut={SHORTCUTS.compare.keys.zoom}
-          onClick={() => setZoom((value) => !value)}
+          onClick={toggleZoom}
         >
           100%
         </Button>
@@ -182,7 +205,7 @@ export function CompareView({
       </div>
       <div className="flex min-h-0 flex-1 gap-2 p-3">
         {zoom && active !== undefined ? (
-          <ZoomView photo={active} />
+          <ZoomView photo={active} view={view} onViewChange={setView} />
         ) : (
           visible.map((photo) => (
             <Pane
@@ -191,6 +214,8 @@ export function CompareView({
               active={photo.id === active?.id}
               recommended={photo.id === group?.recommendedPhotoId}
               onActivate={() => setCursorId(photo.id)}
+              view={view}
+              onViewChange={setView}
             />
           ))
         )}

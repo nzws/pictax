@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
@@ -21,6 +21,7 @@ function CompareKeys({ onKey }: { onKey: (id: string) => void }): React.JSX.Elem
     unreview: record('unreview'),
     rate: record('rate'),
     edit: record('edit'),
+    hideGroup: record('hideGroup'),
     back: record('back'),
   });
   return (
@@ -71,6 +72,16 @@ describe('screen shortcuts', () => {
     await user.keyboard(' ');
 
     expect(log).toStrictEqual([]);
+  });
+
+  it('toggle the group once per press of H, ignoring key repeat', () => {
+    const log = setup();
+
+    fireEvent.keyDown(document.body, { key: 'h', code: 'KeyH' });
+    fireEvent.keyDown(document.body, { key: 'h', code: 'KeyH', repeat: true });
+    fireEvent.keyDown(document.body, { key: 'h', code: 'KeyH', repeat: true });
+
+    expect(log).toStrictEqual(['hideGroup h']);
   });
 
   it('still fire for other keys while a button has focus', async () => {

@@ -1,3 +1,4 @@
+import { useDraggable } from '@dnd-kit/core';
 import { clsx } from 'clsx';
 import { memo } from 'react';
 import type { MouseEvent } from 'react';
@@ -25,6 +26,7 @@ export interface CellProps {
   focused: boolean;
   recommended: boolean;
   onPointer: (id: PhotoId, event: MouseEvent) => void;
+  onClickRelease: (id: PhotoId, event: MouseEvent) => void;
   onOpen: (id: PhotoId) => void;
 }
 
@@ -35,11 +37,17 @@ function CellView({
   focused,
   recommended,
   onPointer,
+  onClickRelease,
   onOpen,
 }: CellProps): React.JSX.Element {
   const rejected = photo.status === 'rejected';
+  // Only the pointer listeners: dnd-kit's attributes would override the roving tabindex and
+  // the toggle-button semantics.
+  const { setNodeRef, listeners, isDragging } = useDraggable({ id: photo.id });
   return (
     <button
+      ref={setNodeRef}
+      {...listeners}
       type="button"
       data-photo-id={photo.id}
       {...HOTKEY_TARGET}
@@ -48,6 +56,9 @@ function CellView({
       tabIndex={focused ? 0 : -1}
       onMouseDown={(event) => {
         onPointer(photo.id, event);
+      }}
+      onClick={(event) => {
+        onClickRelease(photo.id, event);
       }}
       onDoubleClick={() => {
         onOpen(photo.id);
@@ -58,6 +69,7 @@ function CellView({
         'group relative block shrink-0 rounded-[4px] outline-none',
         selected ? 'bg-white/14' : 'bg-white/[0.035] hover:bg-white/[0.07]',
         focused && 'ring-2 ring-accent ring-inset',
+        isDragging && 'opacity-40',
       )}
     >
       <PhotoImage path={photo.thumbPath} alt="" className={clsx(rejected && 'opacity-30')} />

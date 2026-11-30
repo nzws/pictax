@@ -20,13 +20,20 @@ interface LibraryKeys {
   targets: readonly PhotoId[];
   onOpen: (id: PhotoId) => void;
   onEdit: (id: PhotoId) => void;
+  onToggleHidden: () => void;
 }
 
 /**
  * Culling keys: arrows move (Shift extends), P/X/U judge, 0-5 rate, Enter compares,
- * E edits, ⌘A selects all and Escape clears.
+ * E edits, H hides the focused group, ⌘A selects all and Escape clears.
  */
-export function useLibraryHotkeys({ layout, targets, onOpen, onEdit }: LibraryKeys): void {
+export function useLibraryHotkeys({
+  layout,
+  targets,
+  onOpen,
+  onEdit,
+  onToggleHidden,
+}: LibraryKeys): void {
   const selection = useApp((state) => state.selection);
   const setSelection = useApp((state) => state.setSelection);
   const actions = usePhotoActions();
@@ -75,6 +82,7 @@ export function useLibraryHotkeys({ layout, targets, onOpen, onEdit }: LibraryKe
         onEdit(focus);
       }
     },
+    hideGroup: onToggleHidden,
     selectAll: () => setSelection(selectAll(order)),
     clear: () => setSelection(EMPTY_SELECTION),
   });

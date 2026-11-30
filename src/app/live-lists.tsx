@@ -15,7 +15,11 @@ export function LiveLists(): null {
     'importProgress',
   ]);
   const days = useBackendQuery('days', () => backend.invoke('list_days'), ['photosChanged']);
-  const groups = useBackendQuery('groups', () => backend.invoke('list_groups'), ['groupsChanged']);
+  // A group counts as posted while a live job holds its photos, so job changes move it too.
+  const groups = useBackendQuery('groups', () => backend.invoke('list_groups'), [
+    'groupsChanged',
+    'jobChanged',
+  ]);
   // A draft's `activeJobId` derives from its jobs, so a job change can change the draft.
   const drafts = useBackendQuery('drafts', () => backend.invoke('list_drafts'), [
     'draftsChanged',
