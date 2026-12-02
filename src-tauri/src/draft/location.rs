@@ -1,6 +1,7 @@
-//! Instagram locations for posts. The Graph API only accepts a location id, and searching
-//! for one needs App Review (`docs/instagram-api.md`, 位置情報), so the user pastes the
-//! link of a location page once and picks it from their history afterwards.
+//! Locations for posts. The Graph API only accepts the id of a Facebook Page with location
+//! data, and searching for one needs App Review (`docs/instagram-api.md`, 位置情報), so the
+//! user pastes the link of a Facebook place page once and picks it from their history
+//! afterwards. Instagram's own location ids are refused by the API.
 
 use reqwest::Url;
 use serde::Serialize;
@@ -27,11 +28,24 @@ pub struct LocationLink {
 }
 
 fn invalid_link() -> AppError {
-    AppError::Invalid("not an Instagram location link".into())
+    AppError::Invalid("not a Facebook place link".into())
 }
 
-/// Accepts `https://www.instagram.com/explore/locations/<id>/<slug>/` with or without the
-/// scheme, `www.` or a query, or the bare id.
+fn no_id() -> AppError {
+    AppError::Invalid("link has no Facebook Page id".into())
+}
+
+fn link(id: &str, slug: Option<&str>) -> AppResult<LocationLink> {
+    let id = LocationId::try_from(id.to_owned()).map_err(|_| no_id())?;
+    Ok(LocationLink {
+        id,
+        slug_name: slug.and_then(slug_to_name),
+    })
+}
+
+/// Accepts a Facebook place page as `facebook.com/pages/<name>/<id>`, `facebook.com/<name>-<id>`,
+/// `facebook.com/<id>` or `facebook.com/profile.php?id=<id>`, with or without the scheme,
+/// `www.`/`m.`, a query or a fragment, or the bare id.
 pub fn parse_link(raw: &str) -> AppResult<LocationLink> {
     let raw = raw.trim();
     if raw.bytes().all(|b| b.is_ascii_digit()) {
@@ -47,30 +61,42 @@ pub fn parse_link(raw: &str) -> AppResult<LocationLink> {
         format!("https://{raw}")
     };
     let url = Url::parse(&with_scheme).map_err(|_| invalid_link())?;
-    let host = url.host_str().unwrap_or_default();
-    if !matches!(url.scheme(), "https" | "http")
-        || !matches!(
-            host,
-            "instagram.com" | "www.instagram.com" | "m.instagram.com"
-        )
-    {
+    if !matches!(url.scheme(), "https" | "http") {
         return Err(invalid_link());
     }
-    let mut segments = url.path_segments().ok_or_else(invalid_link)?;
-    if segments.next() != Some("explore") || segments.next() != Some("locations") {
-        return Err(invalid_link());
+    match url.host_str().unwrap_or_default() {
+        "facebook.com" | "www.facebook.com" | "m.facebook.com" => {}
+        "instagram.com" | "www.instagram.com" | "m.instagram.com" => {
+            return Err(AppError::Invalid(
+                "Instagram location ids are not Facebook Page ids".into(),
+            ));
+        }
+        _ => return Err(invalid_link()),
     }
-    let id = segments
-        .next()
-        .and_then(|id| LocationId::try_from(id.to_owned()).ok())
-        .ok_or_else(invalid_link)?;
-    let slug_name = segments.next().and_then(slug_to_name);
-    Ok(LocationLink { id, slug_name })
+    let segments: Vec<&str> = url
+        .path_segments()
+        .map(|segments| segments.filter(|s| !s.is_empty()).collect())
+        .unwrap_or_default();
+    match segments.as_slice() {
+        ["pages", name, id, ..] => link(id, Some(name)),
+        ["profile.php"] => url
+            .query_pairs()
+            .find(|(key, _)| key == "id")
+            .map_or_else(|| Err(no_id()), |(_, id)| link(&id, None)),
+        [one] if one.bytes().all(|b| b.is_ascii_digit()) => link(one, None),
+        [one] => match one.rsplit_once('-') {
+            Some((name, id)) if !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()) => {
+                link(id, Some(name))
+            }
+            _ => Err(no_id()),
+        },
+        _ => Err(no_id()),
+    }
 }
 
-/// `cafe-aalto` → `cafe aalto`; percent-encoded text such as Japanese names is decoded.
+/// `cafe-aalto` or `cafe+aalto` → `cafe aalto`; percent-encoded text such as Japanese names is decoded.
 fn slug_to_name(slug: &str) -> Option<String> {
-    let name = percent_decode(slug)?.replace('-', " ");
+    let name = percent_decode(slug)?.replace(['-', '+'], " ");
     let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
     (!name.is_empty()).then(|| truncate(&name))
 }
@@ -124,26 +150,36 @@ mod tests {
     fn parses_location_links() {
         let cases = [
             (
-                "https://www.instagram.com/explore/locations/213385402/cafe-aalto/",
-                "213385402",
-                Some("cafe aalto"),
+                "https://www.facebook.com/pages/Old%20Market%20Hall,%20Helsinki/388978234502423/#",
+                "388978234502423",
+                Some("Old Market Hall, Helsinki"),
             ),
             (
-                " instagram.com/explore/locations/213385402/cafe-aalto?igsh=abc ",
-                "213385402",
-                Some("cafe aalto"),
+                "facebook.com/pages/Cafe-Aalto/123?ref=br_rs",
+                "123",
+                Some("Cafe Aalto"),
             ),
             (
-                "https://www.instagram.com/explore/locations/1234/%E3%82%AB%E3%83%95%E3%82%A7/",
+                "https://m.facebook.com/Old-Market-Hall-388978234502423/?ref=page_internal",
+                "388978234502423",
+                Some("Old Market Hall"),
+            ),
+            (
+                "https://www.facebook.com/%E3%82%AB%E3%83%95%E3%82%A7-1234/",
                 "1234",
                 Some("カフェ"),
             ),
             (
-                "https://m.instagram.com/explore/locations/1234/",
-                "1234",
+                "https://www.facebook.com/profile.php?id=100064",
+                "100064",
                 None,
             ),
-            ("1234567890", "1234567890", None),
+            (
+                "https://www.facebook.com/388978234502423",
+                "388978234502423",
+                None,
+            ),
+            ("388978234502423", "388978234502423", None),
         ];
         for (raw, want_id, want_name) in cases {
             let link = parse_link(raw).unwrap();
@@ -156,11 +192,12 @@ mod tests {
     fn rejects_other_links() {
         for raw in [
             "",
-            "https://www.instagram.com/p/DAbCdEfGhIj/",
-            "https://www.instagram.com/explore/locations/abc/x/",
-            "https://evil.example/explore/locations/1234/x/",
-            "https://www.instagram.com.evil.example/explore/locations/1234/",
-            "ftp://www.instagram.com/explore/locations/1234/",
+            "https://www.instagram.com/explore/locations/213385402/cafe-aalto/",
+            "https://www.facebook.com/HelsinkiCentralStation",
+            "https://www.facebook.com/pages/Cafe-Aalto",
+            "https://www.facebook.com/profile.php",
+            "https://www.facebook.com.evil.example/pages/x/1",
+            "ftp://www.facebook.com/pages/x/1",
             "https://maps.google.com/?q=cafe",
         ] {
             assert!(
@@ -172,14 +209,14 @@ mod tests {
 
     #[test]
     fn bad_percent_encoding_drops_only_the_name() {
-        let link = parse_link("https://www.instagram.com/explore/locations/1234/%E3%8/").unwrap();
+        let link = parse_link("https://www.facebook.com/pages/%E3%8/1234/").unwrap();
         assert_eq!(link.id, id("1234"));
         assert_eq!(link.slug_name, None);
     }
 
     #[test]
     fn typed_name_wins_and_slug_fills_in() {
-        let with_slug = parse_link("instagram.com/explore/locations/1/cafe-aalto/").unwrap();
+        let with_slug = parse_link("facebook.com/pages/cafe-aalto/1").unwrap();
         let without = parse_link("1").unwrap();
         assert_eq!(resolve_name("  Aalto  ", &with_slug).unwrap(), "Aalto");
         assert_eq!(resolve_name(" ", &with_slug).unwrap(), "cafe aalto");
