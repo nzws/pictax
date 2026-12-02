@@ -1,6 +1,6 @@
 import type { LocationId } from '../../bindings/LocationId';
 import type { PostLocation } from '../../bindings/PostLocation';
-import { locationNameError, parseLocationLink } from '../../lib/location';
+import { locationLinkError, locationNameError, parseLocationLink } from '../../lib/location';
 import { fail } from './fake-store';
 import type { FakeStore } from './fake-store';
 
@@ -36,7 +36,8 @@ export class FakeLocations {
 
   add(link: string, typedName: string): PostLocation {
     const parsed =
-      parseLocationLink(link) ?? fail('invalid', 'Instagram の場所のリンクではありません');
+      parseLocationLink(link) ??
+      fail('invalid', locationLinkError(link) ?? 'リンクを入力してください');
     const issue = locationNameError(typedName, parsed);
     if (issue !== null) {
       fail('invalid', issue);
