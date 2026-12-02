@@ -43,9 +43,29 @@ fn link(id: &str, slug: Option<&str>) -> AppResult<LocationLink> {
     })
 }
 
-/// Accepts a Facebook place page as `facebook.com/pages/<name>/<id>`, `facebook.com/<name>-<id>`,
-/// `facebook.com/<id>` or `facebook.com/profile.php?id=<id>`, with or without the scheme,
-/// `www.`/`m.`, a query or a fragment, or the bare id.
+/// `<name>-<id>` or `<id>`, the last path segment of most Page links.
+fn named(slug: &str) -> AppResult<LocationLink> {
+    if slug.bytes().all(|b| b.is_ascii_digit()) {
+        return link(slug, None);
+    }
+    match slug.rsplit_once('-') {
+        Some((name, id)) if !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()) => {
+            link(id, Some(name))
+        }
+        _ => Err(no_id()),
+    }
+}
+
+fn is_host_of(host: &str, domain: &str) -> bool {
+    host == domain
+        || host
+            .strip_suffix(domain)
+            .is_some_and(|sub| sub.ends_with('.'))
+}
+
+/// Accepts a Facebook place page as `/pages/<name>/<id>`, `/pages/category/<category>/<name>-<id>`,
+/// `/people/<name>/<id>`, `/p/<name>-<id>`, `/<name>-<id>`, `/<id>` or `/profile.php?id=<id>` on
+/// any `facebook.com` host, with or without the scheme, a query or a fragment, or the bare id.
 pub fn parse_link(raw: &str) -> AppResult<LocationLink> {
     let raw = raw.trim();
     if raw.bytes().all(|b| b.is_ascii_digit()) {
@@ -64,32 +84,27 @@ pub fn parse_link(raw: &str) -> AppResult<LocationLink> {
     if !matches!(url.scheme(), "https" | "http") {
         return Err(invalid_link());
     }
-    match url.host_str().unwrap_or_default() {
-        "facebook.com" | "www.facebook.com" | "m.facebook.com" => {}
-        "instagram.com" | "www.instagram.com" | "m.instagram.com" => {
-            return Err(AppError::Invalid(
-                "Instagram location ids are not Facebook Page ids".into(),
-            ));
-        }
-        _ => return Err(invalid_link()),
+    let host = url.host_str().unwrap_or_default();
+    if is_host_of(host, "instagram.com") {
+        return Err(AppError::Invalid(
+            "Instagram location ids are not Facebook Page ids".into(),
+        ));
+    }
+    if !is_host_of(host, "facebook.com") {
+        return Err(invalid_link());
     }
     let segments: Vec<&str> = url
         .path_segments()
         .map(|segments| segments.filter(|s| !s.is_empty()).collect())
         .unwrap_or_default();
     match segments.as_slice() {
-        ["pages", name, id, ..] => link(id, Some(name)),
+        ["pages", "category", _, slug, ..] | ["p", slug] => named(slug),
+        ["pages" | "people", name, id, ..] => link(id, Some(name)),
         ["profile.php"] => url
             .query_pairs()
             .find(|(key, _)| key == "id")
             .map_or_else(|| Err(no_id()), |(_, id)| link(&id, None)),
-        [one] if one.bytes().all(|b| b.is_ascii_digit()) => link(one, None),
-        [one] => match one.rsplit_once('-') {
-            Some((name, id)) if !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()) => {
-                link(id, Some(name))
-            }
-            _ => Err(no_id()),
-        },
+        [one] => named(one),
         _ => Err(no_id()),
     }
 }
@@ -180,6 +195,23 @@ mod tests {
                 None,
             ),
             ("388978234502423", "388978234502423", None),
+            (
+                "https://www.facebook.com/p/Cafe-Aalto-100063123456789/",
+                "100063123456789",
+                Some("Cafe Aalto"),
+            ),
+            (
+                "https://www.facebook.com/people/Cafe-Aalto/100063123456789/",
+                "100063123456789",
+                Some("Cafe Aalto"),
+            ),
+            (
+                "https://www.facebook.com/pages/category/Cafe/Cafe-Aalto-123456/",
+                "123456",
+                Some("Cafe Aalto"),
+            ),
+            ("https://ja-jp.facebook.com/pages/x/1", "1", Some("x")),
+            ("https://web.facebook.com/pages/x/1", "1", Some("x")),
         ];
         for (raw, want_id, want_name) in cases {
             let link = parse_link(raw).unwrap();

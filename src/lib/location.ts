@@ -10,9 +10,6 @@ export interface LocationLink {
   slugName: string | null;
 }
 
-const FACEBOOK_HOSTS = new Set(['facebook.com', 'www.facebook.com', 'm.facebook.com']);
-const INSTAGRAM_HOSTS = new Set(['instagram.com', 'www.instagram.com', 'm.instagram.com']);
-
 const DIGITS = /^\d{1,30}$/u;
 const NAME_AND_ID = /^(?<name>.+)-(?<id>\d+)$/u;
 
@@ -55,6 +52,19 @@ function slugToName(slug: string): string | null {
     : (name.match(CODE_POINT) ?? []).slice(0, LOCATION_NAME_MAX_CHARS).join('');
 }
 
+function isHostOf(host: string, domain: string): boolean {
+  return host === domain || host.endsWith(`.${domain}`);
+}
+
+/** `<name>-<id>` or `<id>`, the last path segment of most Page links. */
+function named(slug: string): LocationLink | string {
+  if (/^\d+$/u.test(slug)) {
+    return linkOf(slug, null);
+  }
+  const groups = NAME_AND_ID.exec(slug)?.groups;
+  return groups === undefined ? NO_ID : linkOf(groups['id'] ?? '', groups['name'] ?? '');
+}
+
 function linkOf(id: string, slug: string | null): LocationLink | string {
   return DIGITS.test(id)
     ? { id: locationId(id), slugName: slug === null ? null : slugToName(slug) }
@@ -71,28 +81,27 @@ function readLink(raw: string): LocationLink | string {
   if (url === null || !['https:', 'http:'].includes(url.protocol)) {
     return NOT_A_LINK;
   }
-  if (INSTAGRAM_HOSTS.has(url.hostname)) {
+  if (isHostOf(url.hostname, 'instagram.com')) {
     return INSTAGRAM;
   }
-  if (!FACEBOOK_HOSTS.has(url.hostname)) {
+  if (!isHostOf(url.hostname, 'facebook.com')) {
     return NOT_A_LINK;
   }
   const segments = url.pathname.split('/').filter(Boolean);
-  const [first = '', second, third] = segments;
-  if (first === 'pages' && second !== undefined && third !== undefined) {
+  const [first = '', second, third, fourth] = segments;
+  if (first === 'pages' && second === 'category' && fourth !== undefined) {
+    return named(fourth);
+  }
+  if ((first === 'pages' || first === 'people') && second !== undefined && third !== undefined) {
     return linkOf(third, second);
+  }
+  if (first === 'p' && second !== undefined && segments.length === 2) {
+    return named(second);
   }
   if (segments.length !== 1) {
     return NO_ID;
   }
-  if (first === 'profile.php') {
-    return linkOf(url.searchParams.get('id') ?? '', null);
-  }
-  if (DIGITS.test(first)) {
-    return linkOf(first, null);
-  }
-  const groups = NAME_AND_ID.exec(first)?.groups;
-  return groups === undefined ? NO_ID : linkOf(groups['id'] ?? '', groups['name'] ?? '');
+  return first === 'profile.php' ? linkOf(url.searchParams.get('id') ?? '', null) : named(first);
 }
 
 /**

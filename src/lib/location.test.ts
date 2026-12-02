@@ -26,6 +26,15 @@ describe('parseLocationLink', () => {
     ['https://www.facebook.com/388978234502423', '388978234502423', null],
     ['https://www.facebook.com/pages/%E3%8/1234/', '1234', null],
     ['388978234502423', '388978234502423', null],
+    ['https://www.facebook.com/p/Cafe-Aalto-100063123456789/', '100063123456789', 'Cafe Aalto'],
+    [
+      'https://www.facebook.com/people/Cafe-Aalto/100063123456789/',
+      '100063123456789',
+      'Cafe Aalto',
+    ],
+    ['https://www.facebook.com/pages/category/Cafe/Cafe-Aalto-123456/', '123456', 'Cafe Aalto'],
+    ['https://ja-jp.facebook.com/pages/x/1', '1', 'x'],
+    ['https://web.facebook.com/pages/x/1', '1', 'x'],
   ])('reads %s', (raw, id, slugName) => {
     expect(parseLocationLink(raw)).toStrictEqual({ id, slugName });
   });
