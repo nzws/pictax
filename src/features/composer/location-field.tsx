@@ -63,7 +63,7 @@ function ChoiceLabel({ choice }: { choice: Choice }): React.JSX.Element {
 
 /**
  * The post's Instagram location, searched from the places entered before. A new place is
- * looked up on Google, then added from the link of its Instagram location page.
+ * looked up on Google, then added from the link of its Facebook place page.
  */
 export function LocationField({
   location,

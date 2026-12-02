@@ -64,8 +64,8 @@ test('folder to published carousel on the mock publisher', async ({ page }) => {
   await page.getByRole('option', { name: 'Google で「helsinki」を検索' }).click();
   const place = page.getByRole('form', { name: '場所の追加' });
   await place
-    .getByRole('textbox', { name: 'Instagram の場所ページのリンク' })
-    .fill('https://www.instagram.com/explore/locations/213385402/helsinki-cathedral/');
+    .getByRole('textbox', { name: 'Facebook の場所ページのリンク' })
+    .fill('https://www.facebook.com/pages/helsinki-cathedral/213385402/');
   await place.getByRole('button', { name: '追加' }).click();
   await expect(placeInput).toHaveValue('helsinki cathedral');
   await shot(page, '04-composer');

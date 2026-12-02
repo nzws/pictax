@@ -10,7 +10,13 @@ export interface LocationLink {
   slugName: string | null;
 }
 
-const HOSTS = new Set(['instagram.com', 'www.instagram.com', 'm.instagram.com']);
+const DIGITS = /^\d{1,30}$/u;
+const NAME_AND_ID = /^(?<name>.+)-(?<id>\d+)$/u;
+
+const NOT_A_LINK = 'Facebook の場所ページのリンクではありません';
+const NO_ID = 'ID を含むリンクを貼り付けてください';
+const INSTAGRAM =
+  'Instagram の場所 ID は使えません。Facebook の場所ページのリンクを貼り付けてください';
 
 const CODE_POINT = /./gsu;
 
@@ -36,36 +42,84 @@ function parseUrl(text: string): URL | null {
 }
 
 function slugToName(slug: string): string | null {
-  const name = (decode(slug) ?? '').replaceAll('-', ' ').split(/\s+/u).filter(Boolean).join(' ');
+  const name = (decode(slug) ?? '')
+    .replaceAll(/[-+]/gu, ' ')
+    .split(/\s+/u)
+    .filter(Boolean)
+    .join(' ');
   return name === ''
     ? null
     : (name.match(CODE_POINT) ?? []).slice(0, LOCATION_NAME_MAX_CHARS).join('');
 }
 
-/**
- * Reads an Instagram location link the way `location::parse_link` does, so the form can name
- * the place and flag a wrong link before saving. Returns null for anything else.
- */
-export function parseLocationLink(raw: string): LocationLink | null {
+function isHostOf(host: string, domain: string): boolean {
+  return host === domain || host.endsWith(`.${domain}`);
+}
+
+/** `<name>-<id>` or `<id>`, the last path segment of most Page links. */
+function named(slug: string): LocationLink | string {
+  if (/^\d+$/u.test(slug)) {
+    return linkOf(slug, null);
+  }
+  const groups = NAME_AND_ID.exec(slug)?.groups;
+  return groups === undefined ? NO_ID : linkOf(groups['id'] ?? '', groups['name'] ?? '');
+}
+
+function linkOf(id: string, slug: string | null): LocationLink | string {
+  return DIGITS.test(id)
+    ? { id: locationId(id), slugName: slug === null ? null : slugToName(slug) }
+    : NO_ID;
+}
+
+/** The link, or why it is not one. Mirrors `location::parse_link`. */
+function readLink(raw: string): LocationLink | string {
   const text = raw.trim();
-  if (/^\d{1,30}$/u.test(text)) {
+  if (DIGITS.test(text)) {
     return { id: locationId(text), slugName: null };
   }
   const url = parseUrl(text);
-  if (url === null) {
+  if (url === null || !['https:', 'http:'].includes(url.protocol)) {
+    return NOT_A_LINK;
+  }
+  if (isHostOf(url.hostname, 'instagram.com')) {
+    return INSTAGRAM;
+  }
+  if (!isHostOf(url.hostname, 'facebook.com')) {
+    return NOT_A_LINK;
+  }
+  const segments = url.pathname.split('/').filter(Boolean);
+  const [first = '', second, third, fourth] = segments;
+  if (first === 'pages' && second === 'category' && fourth !== undefined) {
+    return named(fourth);
+  }
+  if ((first === 'pages' || first === 'people') && second !== undefined && third !== undefined) {
+    return linkOf(third, second);
+  }
+  if (first === 'p' && second !== undefined && segments.length === 2) {
+    return named(second);
+  }
+  if (segments.length !== 1) {
+    return NO_ID;
+  }
+  return first === 'profile.php' ? linkOf(url.searchParams.get('id') ?? '', null) : named(first);
+}
+
+/**
+ * Reads a Facebook place page link the way `location::parse_link` does, so the form can
+ * name the place and flag a wrong link before saving. Returns null for anything else.
+ */
+export function parseLocationLink(raw: string): LocationLink | null {
+  const read = readLink(raw);
+  return typeof read === 'string' ? null : read;
+}
+
+/** Why the pasted text is not a usable link, or null when it is one or still empty. */
+export function locationLinkError(raw: string): string | null {
+  if (raw.trim() === '') {
     return null;
   }
-  const [explore, locations, id = '', slug = ''] = url.pathname.split('/').filter(Boolean);
-  if (
-    !['https:', 'http:'].includes(url.protocol) ||
-    !HOSTS.has(url.hostname) ||
-    explore !== 'explore' ||
-    locations !== 'locations' ||
-    !/^\d{1,30}$/u.test(id)
-  ) {
-    return null;
-  }
-  return { id: locationId(id), slugName: slugToName(slug) };
+  const read = readLink(raw);
+  return typeof read === 'string' ? read : null;
 }
 
 /** Why the typed name cannot be saved for this link, or null when it can. */
@@ -80,9 +134,9 @@ export function locationNameError(typed: string, link: LocationLink): string | n
   return null;
 }
 
-/** A Google search for the Instagram location pages matching `query`. */
+/** A Google search for the Facebook place pages matching `query`. */
 export function locationSearchUrl(query: string): string {
   const url = new URL('https://www.google.com/search');
-  url.searchParams.set('q', `site:www.instagram.com/explore/locations ${query.trim()}`);
+  url.searchParams.set('q', `site:facebook.com/pages ${query.trim()}`);
   return url.toString();
 }
