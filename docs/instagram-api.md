@@ -203,7 +203,8 @@ GET https://graph.facebook.com/v26.0/oauth/access_token
 
 - `location_id` は Facebook Page の ID（location data を持つもの）を指定する [S2]。
 - **場所の検索はできない（実機確認）**。pictax の SYSTEM_USER token で `GET /v26.0/pages/search?q=...&fields=id,name,location` を呼ぶと、`{"message":"Authorization Error","code":100}` が返る。二次情報では、Pages Search は App Review で Page Public Metadata Access を得たアプリに限られる。Graph API Explorer は、Facebook ログインを持たないこのアプリではユーザー token を発行できない（`Invalid platform app`）。
-- そのため pictax は、Instagram の場所ページのリンク（`https://www.instagram.com/explore/locations/<id>/<slug>/`）から `<id>` を取り出して `location_id` に使う。この `<id>` がそのまま `location_id` として通るかは **未確認**。通らない場合は container 作成時のエラーとしてジョブが失敗し、`media_publish` には進まない。
+- Instagram の場所ページ（`https://www.instagram.com/explore/locations/<id>/<slug>/`）の `<id>` は Instagram 独自の ID で、`location_id` に渡すと container 作成が `(#100) Param location_id is not a valid location page ID` で失敗する（実機確認、2026-12-03）。
+- そのため pictax は、Facebook の場所ページのリンク（`https://www.facebook.com/pages/<名前>/<id>/`、`https://www.facebook.com/<名前>-<id>/`、`https://www.facebook.com/profile.php?id=<id>`）か ID そのものから `<id>` を取り出して `location_id` に使う。`facebook.com/<ユーザー名>` のような ID を含まない URL は受け付けない。ID が誤っていても、container 作成時のエラーとしてジョブが失敗し、`media_publish` には進まない。
 - `user_tags` が子要素に付かなかった場合、`media_publish` の response に `config_issue=USER_TAGGING_FAILURE` が返る [S3]。
 
 ## 8. 実装メモ（Rust `InstagramPublisher`）
