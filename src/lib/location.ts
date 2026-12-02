@@ -35,7 +35,7 @@ function decode(slug: string): string | null {
 
 function parseUrl(text: string): URL | null {
   try {
-    return new URL(text.includes('://') ? text : `https://${text}`);
+    return new URL(/^[a-z][a-z\d+.-]*:\/\//iu.test(text) ? text : `https://${text}`);
   } catch {
     return null;
   }

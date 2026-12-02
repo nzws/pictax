@@ -35,6 +35,7 @@ describe('parseLocationLink', () => {
     ['https://www.facebook.com/pages/category/Cafe/Cafe-Aalto-123456/', '123456', 'Cafe Aalto'],
     ['https://ja-jp.facebook.com/pages/x/1', '1', 'x'],
     ['https://web.facebook.com/pages/x/1', '1', 'x'],
+    ['facebook.com/pages/Cafe/123?next=https://example.org/', '123', 'Cafe'],
   ])('reads %s', (raw, id, slugName) => {
     expect(parseLocationLink(raw)).toStrictEqual({ id, slugName });
   });
@@ -43,6 +44,7 @@ describe('parseLocationLink', () => {
     '',
     'https://www.instagram.com/explore/locations/213385402/cafe-aalto/',
     'https://www.facebook.com/HelsinkiCentralStation',
+    'https://www.facebook.com/-123',
     'https://www.facebook.com/pages/Cafe-Aalto',
     'https://www.facebook.com/profile.php',
     'https://www.facebook.com.evil.example/pages/x/1',

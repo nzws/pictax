@@ -49,11 +49,23 @@ fn named(slug: &str) -> AppResult<LocationLink> {
         return link(slug, None);
     }
     match slug.rsplit_once('-') {
-        Some((name, id)) if !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()) => {
+        Some((name, id))
+            if !name.is_empty() && !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()) =>
+        {
             link(id, Some(name))
         }
         _ => Err(no_id()),
     }
+}
+
+/// Whether the text starts with `<scheme>://`; a `://` later on, as in a query, does not count.
+fn has_scheme(text: &str) -> bool {
+    text.split_once("://").is_some_and(|(scheme, _)| {
+        scheme.starts_with(|c: char| c.is_ascii_alphabetic())
+            && scheme
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
+    })
 }
 
 fn is_host_of(host: &str, domain: &str) -> bool {
@@ -75,7 +87,7 @@ pub fn parse_link(raw: &str) -> AppResult<LocationLink> {
             slug_name: None,
         });
     }
-    let with_scheme = if raw.contains("://") {
+    let with_scheme = if has_scheme(raw) {
         raw.to_owned()
     } else {
         format!("https://{raw}")
@@ -212,6 +224,11 @@ mod tests {
             ),
             ("https://ja-jp.facebook.com/pages/x/1", "1", Some("x")),
             ("https://web.facebook.com/pages/x/1", "1", Some("x")),
+            (
+                "facebook.com/pages/Cafe/123?next=https://example.org/",
+                "123",
+                Some("Cafe"),
+            ),
         ];
         for (raw, want_id, want_name) in cases {
             let link = parse_link(raw).unwrap();
@@ -226,6 +243,7 @@ mod tests {
             "",
             "https://www.instagram.com/explore/locations/213385402/cafe-aalto/",
             "https://www.facebook.com/HelsinkiCentralStation",
+            "https://www.facebook.com/-123",
             "https://www.facebook.com/pages/Cafe-Aalto",
             "https://www.facebook.com/profile.php",
             "https://www.facebook.com.evil.example/pages/x/1",
