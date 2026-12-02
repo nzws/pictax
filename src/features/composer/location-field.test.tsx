@@ -5,7 +5,7 @@ import { openComposerWithPickedPhotos } from '../../test/composer-kit';
 import type { RenderedApp } from '../../test/render-app';
 import { renderApp } from '../../test/render-app';
 
-const LINK = 'https://www.instagram.com/explore/locations/213385402/cafe-aalto/';
+const LINK = 'https://www.facebook.com/pages/cafe-aalto/213385402/';
 
 async function openAddForm(app: RenderedApp): Promise<HTMLElement> {
   await app.user.click(screen.getByRole('combobox', { name: '場所' }));
@@ -16,7 +16,7 @@ async function openAddForm(app: RenderedApp): Promise<HTMLElement> {
 async function addLocation(app: RenderedApp, link: string, name = ''): Promise<void> {
   const form = await openAddForm(app);
   await app.user.click(
-    within(form).getByRole('textbox', { name: 'Instagram の場所ページのリンク' }),
+    within(form).getByRole('textbox', { name: 'Facebook の場所ページのリンク' }),
   );
   await app.user.paste(link);
   if (name !== '') {
@@ -53,17 +53,17 @@ describe('post location', () => {
     });
   });
 
-  it('refuses a link that is not an Instagram location', async () => {
+  it('refuses an Instagram location link', async () => {
     const app = await renderApp();
     await openComposerWithPickedPhotos(app);
     const form = await openAddForm(app);
     await app.user.click(
-      within(form).getByRole('textbox', { name: 'Instagram の場所ページのリンク' }),
+      within(form).getByRole('textbox', { name: 'Facebook の場所ページのリンク' }),
     );
-    await app.user.paste('https://www.instagram.com/p/DAbCdEfGhIj/');
+    await app.user.paste('https://www.instagram.com/explore/locations/213385402/cafe-aalto/');
 
     expect(within(form).getByRole('alert')).toHaveTextContent(
-      'Instagram の場所のリンクではありません',
+      'Instagram の場所 ID は使えません。Facebook の場所ページのリンクを貼り付けてください',
     );
     expect(within(form).getByRole('button', { name: '追加' })).toBeDisabled();
   });
@@ -73,7 +73,7 @@ describe('post location', () => {
     await openComposerWithPickedPhotos(app);
     const form = await openAddForm(app);
     await app.user.click(
-      within(form).getByRole('textbox', { name: 'Instagram の場所ページのリンク' }),
+      within(form).getByRole('textbox', { name: 'Facebook の場所ページのリンク' }),
     );
     await app.user.paste('213385402');
 
@@ -116,11 +116,11 @@ describe('post location', () => {
     );
 
     expect(opened).toHaveBeenCalledWith(
-      `https://www.google.com/search?q=${encodeURIComponent('site:www.instagram.com/explore/locations アアルト').replaceAll('%20', '+')}`,
+      `https://www.google.com/search?q=${encodeURIComponent('site:facebook.com/pages アアルト').replaceAll('%20', '+')}`,
     );
     const form = await screen.findByRole('form', { name: '場所の追加' });
     await app.user.click(
-      within(form).getByRole('textbox', { name: 'Instagram の場所ページのリンク' }),
+      within(form).getByRole('textbox', { name: 'Facebook の場所ページのリンク' }),
     );
     await app.user.paste(LINK);
     await app.user.click(within(form).getByRole('button', { name: '追加' }));
@@ -133,7 +133,7 @@ describe('post location', () => {
     const app = await renderApp();
     await openComposerWithPickedPhotos(app);
     await addLocation(app, LINK);
-    await addLocation(app, 'https://www.instagram.com/explore/locations/1/helsinki-cathedral/');
+    await addLocation(app, 'https://www.facebook.com/pages/helsinki-cathedral/1/');
     const input = screen.getByRole('combobox', { name: '場所' });
     await waitFor(() => {
       expect(input).toHaveValue('helsinki cathedral');
