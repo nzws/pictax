@@ -5,12 +5,23 @@
 
 A local-first macOS app that turns a folder of camera photos into Instagram carousel posts.
 
-1. Index a folder.
-2. Group similar shots.
-3. Pick and lightly edit the best ones.
-4. Publish them as a carousel.
+![The library, with similar shots grouped by time](docs/images/library.png)
 
 Your source photos are never modified. Nothing is posted until you approve it.
+
+## Features
+
+**Group and pick.** Similar shots are grouped automatically. Compare them side by side, then keep the best one.
+
+![Comparing two shots side by side](docs/images/compare.png)
+
+**Edit.** Crop to an Instagram aspect ratio, straighten, and adjust exposure, contrast, saturation and colour temperature.
+
+![Cropping and adjusting a photo](docs/images/edit.png)
+
+**Draft and publish.** Order the photos, write the caption, add a location, and preview the post before it goes to the publish queue.
+
+![Writing a caption with a post preview](docs/images/draft.png)
 
 ## Requirements
 
