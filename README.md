@@ -1,44 +1,61 @@
 # pictax
 
-macOS で、大量の一眼カメラ写真から Instagram のカルーセル投稿を作るためのローカルファーストなデスクトップアプリです。フォルダを読み込み、似た写真をまとめ、ベストショットを選んで軽く編集します。それを投稿セットにまとめ、バックグラウンドで公開準備まで進めます。
+> [!WARNING]
+> **Work in progress.** Expect breaking changes and missing features. Not ready for daily use.
 
-- 元の写真ファイルには書き込みません。
-- 公開は、確認ダイアログで明示的に承認したときだけ行います。
+A local-first macOS app that turns a folder of camera photos into Instagram carousel posts.
 
-## 必要なもの
+![The library, with similar shots grouped by time](docs/images/library.png)
 
-- macOS（HEIC と RAW は、OS 標準の `sips` で読み込みます）
-- [mise](https://mise.jdx.dev/)（Rust と Node のバージョンは `mise.toml` で固定しています）
+Your source photos are never modified. Nothing is posted until you approve it.
+
+## Features
+
+**Group and pick.** Similar shots are grouped automatically. Compare them side by side, then keep the best one.
+
+![Comparing two shots side by side](docs/images/compare.png)
+
+**Edit.** Crop to an Instagram aspect ratio, straighten, and adjust exposure, contrast, saturation and colour temperature.
+
+![Cropping and adjusting a photo](docs/images/edit.png)
+
+**Draft and publish.** Order the photos, write the caption, add a location, and preview the post before it goes to the publish queue.
+
+![Writing a caption with a post preview](docs/images/draft.png)
+
+## Requirements
+
+- macOS (HEIC and RAW are decoded with the built-in `sips`)
+- [mise](https://mise.jdx.dev/)
 - pnpm
 
-## セットアップ
+## Getting started
 
 ```sh
 mise install
 pnpm install
+pnpm app        # run the Tauri app
+pnpm dev        # run the UI in a browser with a fake backend
 ```
 
-## 起動
+Publishing uses a mock publisher by default and makes no Instagram API calls.
+
+## Development
 
 ```sh
-pnpm app        # Tauri アプリとして起動
-pnpm dev        # ブラウザだけで UI を起動（インメモリの fake backend を使います）
+pnpm check      # oxfmt, tsc, oxlint, vitest, clippy, cargo test
+pnpm test:e2e   # Playwright against the fake backend
 ```
 
-開発中は `MockPublisher` が既定で、Instagram への通信は一切行いません。
+CI runs `pnpm check` and also fails when the generated TypeScript bindings are stale.
 
-## テストと品質ゲート
+## Docs
 
-```sh
-pnpm check      # oxfmt、tsc、oxlint、vitest、clippy、cargo test をまとめて実行
-pnpm test:e2e   # fake backend に対する Playwright の E2E
-```
+- [Product spec](docs/instagram_photo_workflow_spec.md)
+- [Architecture](docs/architecture.md)
+- [Instagram API notes](docs/instagram-api.md)
+- [Agent guidelines](AGENTS.md)
 
-lefthook で、pre-commit に format と lint、pre-push に `pnpm check` を設定しています。CI も同じ `pnpm check` を実行し、加えて ts-rs のバインディングが最新かを検証します。
+## License
 
-## ドキュメント
-
-- `docs/instagram_photo_workflow_spec.md`：製品仕様
-- `docs/architecture.md`：設計と主な判断
-- `docs/instagram-api.md`：Instagram API（Unified login）について確認した事実と制限
-- `AGENTS.md`：コーディングエージェント向けの規約
+[GPL-3.0](LICENSE). The skills under `.agents/skills/` come from [emilkowalski/skills](https://github.com/emilkowalski/skills) and are [MIT-licensed](.agents/skills/LICENSE).
